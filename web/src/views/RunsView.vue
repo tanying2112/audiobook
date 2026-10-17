@@ -46,6 +46,16 @@
       </div>
     </div>
 
+    <!-- Annotation Import (Run A 预制标注导入) -->
+    <div class="card card-hover section">
+      <h2 class="card-title card-title--compact">{{ t('annotationImport.title') }}</h2>
+      <p class="import-card-desc">{{ t('annotationImport.description') }}</p>
+      <button class="btn btn-outline" @click="showImportDialog = true" :aria-label="t('annotationImport.button')">
+        <Icon icon="mdi:file-import-outline" width="16" height="16" />
+        {{ t('annotationImport.button') }}
+      </button>
+    </div>
+
     <!-- Intermediate Products -->
     <div class="card card-hover section">
       <div class="flex items-center justify-between mb-4 flex-wrap gap-2">
@@ -71,6 +81,13 @@
         <span>{{ t('common.noData') }}</span>
       </div>
     </div>
+
+    <AnnotationImportDialog
+      :show="showImportDialog"
+      :project-id="projectId"
+      @close="showImportDialog = false"
+      @imported="onAnnotationsImported"
+    />
   </div>
 </template>
 
@@ -80,6 +97,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Icon } from '@iconify/vue'
 import { useI18n } from '../i18n'
+import AnnotationImportDialog from '../components/import/AnnotationImportDialog.vue'
 import { runPipelineStage, fetchIntermediateProduct, type StageRunResponse } from '../api'
 
 const route = useRoute()
@@ -97,6 +115,7 @@ const runResult = ref<StageRunResponse | null>(null)
 const viewStage = ref('extract')
 const product = ref<Record<string, unknown> | null>(null)
 const loadingProduct = ref(false)
+const showImportDialog = ref(false)
 
 const resultAlertClass = computed(() => {
   if (!runResult.value) return ''
@@ -141,6 +160,11 @@ async function loadProduct() {
   } finally {
     loadingProduct.value = false
   }
+}
+
+/** 预制标注导入完成 → 段落/路由已整体重写, 刷新当前阶段中间产物 */
+async function onAnnotationsImported() {
+  await loadProduct()
 }
 
 onMounted(loadProduct)
@@ -240,6 +264,14 @@ onMounted(loadProduct)
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+}
+
+/* ── Annotation import card ──────────────────────────────────── */
+.import-card-desc {
+  margin: 8px 0 14px;
+  font-size: 13px;
+  color: var(--color-text-muted, var(--color-text-secondary));
+  line-height: 1.5;
 }
 
 /* ── Mobile improvements ────────────────────────────────────── */

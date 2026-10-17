@@ -174,9 +174,9 @@ class TestRunAutoPipeline:
 
         assert _active_runs[1]["status"] == "completed"
         assert _active_runs[1]["completed_at"] is not None
-        assert len(_active_runs[1]["completed_stages"]) == 7
+        assert len(_active_runs[1]["completed_stages"]) == 8
         # start + per-stage enter/exit + completed
-        assert rs.await_count == 7
+        assert rs.await_count == 8
 
     @pytest.mark.asyncio
     async def test_pause_point_blocks_until_resumed(self):
@@ -481,7 +481,7 @@ class TestStatusEndpoint:
             "started_at": "2026-08-25T00:00:00Z",
         }
         resp = await get_auto_run_status(9)
-        assert resp.progress == pytest.approx(3 / 7)
+        assert resp.progress == pytest.approx(3 / 8)
         assert resp.can_pause is True
         assert resp.can_resume is False
         assert resp.can_cancel is True
