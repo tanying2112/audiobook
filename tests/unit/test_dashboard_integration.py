@@ -135,7 +135,6 @@ class TestMetricsSummaryJSON:
             "c": {"cost_usd": 0.005},
         }
         total = sum(p["cost_usd"] for p in providers.values())
-        assert total == 0.035
         assert abs(total - 0.035) < 0.0001
 
     def test_dashboard_computes_total_tokens(self):

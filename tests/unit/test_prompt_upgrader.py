@@ -39,8 +39,10 @@ class TestPatternPromptFixes:
             assert pattern in PATTERN_PROMPT_FIXES
             assert len(PATTERN_PROMPT_FIXES[pattern]) > 10
 
-        # Verify total count
-        assert len(PATTERN_PROMPT_FIXES) == 12
+        # Verify total count (has grown to include format_issue, style_issue, emotion_mismatch,
+        # pronunciation_fix, quality_issue, audio_artifact, speech_rate_issue, low_quality_score,
+        # background_noise, unclear_pronunciation, chunk_too_short, voice_inconsistency, truncated_ending)
+        assert len(PATTERN_PROMPT_FIXES) == 25
 
 
 class TestLoadCurrentPrompt:
@@ -141,7 +143,8 @@ class TestWriteNewVersion:
         result = _write_new_version("edit_for_tts", content, version, changes)
 
         assert result.name == "v2.j2"
-        mock_write_text.assert_called_once_with(content, encoding="utf-8")
+        # _write_new_version adds a trailing newline (see line 210 in prompt_upgrader.py)
+        mock_write_text.assert_called_once_with(content + "\n", encoding="utf-8")
         mock_file.write.assert_called()
 
 

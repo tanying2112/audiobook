@@ -650,7 +650,15 @@ class ReflectionEngine:
     def _heuristic_reflection(
         self, genre: str, correction_summary: List[Dict[str, Any]], current_rules: Dict[str, Any]
     ) -> ReflectionResult:
-        """Heuristic reflection without LLM."""
+        """Heuristic reflection without LLM.
+
+        Generates semantic keys (not learned_N) usable by downstream RuleApplier:
+        - emotion_defaults: key = corrected emotion value (e.g., "sad", "neutral")
+        - speech_rate: key = speaker role from context or "default"
+        - pitch_shifts: key = speaker role from context or "default"
+        - pause_patterns: key = trigger condition from context or "default"
+        - sfx_rules: enabled + default_sfx list
+        """
         proposed: Dict[str, Any] = {}
         total_corrections = sum(c["count"] for c in correction_summary)
         significant_patterns = 0
@@ -661,6 +669,9 @@ class ReflectionEngine:
             if count < 3:  # Need at least 3 corrections for a pattern
                 continue
 
+            # Use contexts from the correction summary to derive semantic keys
+            contexts = cs.get("contexts", [])
+
             for pattern_info in cs["top_patterns"]:
                 pattern = pattern_info["pattern"]
                 pattern_count = pattern_info["count"]
@@ -670,23 +681,18 @@ class ReflectionEngine:
                 significant_patterns += 1
                 orig, corrected = pattern.split(" -> ")
 
-                # Map field to rule category
+                # Derive semantic key from context (first context with relevant info)
+                semantic_key = self._derive_semantic_key(field, corrected, contexts)
+
+                # Map field to rule category with semantic key
                 if field == "emotion":
-                    proposed.setdefault("emotion_defaults", {})[
-                        f"learned_{len(proposed.get('emotion_defaults', {}))}"
-                    ] = corrected
+                    proposed.setdefault("emotion_defaults", {})[semantic_key] = corrected
                 elif field == "speech_rate":
-                    proposed.setdefault("speech_rate", {})[f"learned_{len(proposed.get('speech_rate', {}))}"] = float(
-                        corrected
-                    )
+                    proposed.setdefault("speech_rate", {})[semantic_key] = float(corrected)
                 elif field == "pitch_shift_semitones":
-                    proposed.setdefault("pitch_shifts", {})[f"learned_{len(proposed.get('pitch_shifts', {}))}"] = int(
-                        corrected
-                    )
+                    proposed.setdefault("pitch_shifts", {})[semantic_key] = int(corrected)
                 elif field in ("pause_before_ms", "pause_after_ms"):
-                    proposed.setdefault("pause_patterns", {})[f"learned_{len(proposed.get('pause_patterns', {}))}"] = (
-                        int(corrected)
-                    )
+                    proposed.setdefault("pause_patterns", {})[semantic_key] = int(corrected)
                 elif field == "sfx_tags":
                     sfx_list = corrected if isinstance(corrected, list) else [corrected]
                     proposed.setdefault("sfx_rules", {}).setdefault("default_sfx", []).extend(sfx_list)
@@ -702,6 +708,63 @@ class ReflectionEngine:
             corrections_analyzed=total_corrections,
             timestamp=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         )
+
+    def _derive_semantic_key(self, field: str, corrected_value: Any, contexts: List[Dict[str, Any]]) -> str:
+        """Derive a semantic key from correction context for downstream consumers.
+
+        Args:
+            field: The corrected field name
+            corrected_value: The corrected value
+            contexts: List of context dicts from corrections (speaker, is_dialogue, text_preview, etc.)
+
+        Returns:
+            Semantic key string usable by RuleApplier (e.g., "narrator", "default", "sad", "sentence_end")
+        """
+        # Try to extract speaker role from contexts
+        speaker_role = None
+        is_dialogue = None
+        for ctx in contexts:
+            if ctx.get("speaker"):
+                speaker_role = ctx["speaker"]
+            if ctx.get("is_dialogue") is not None:
+                is_dialogue = ctx["is_dialogue"]
+
+        # Map speaker role to standard role types
+        role_key = "default"
+        if speaker_role:
+            name_lower = speaker_role.lower()
+            if "narrator" in name_lower or "旁白" in name_lower:
+                role_key = "narrator"
+            elif any(kw in name_lower for kw in ["主角", "protagonist", "hero", "主角"]):
+                role_key = "protagonist"
+            elif "antagonist" in name_lower or "反派" in name_lower:
+                role_key = "antagonist"
+            elif is_dialogue:
+                role_key = "dialogue"
+            else:
+                role_key = "character"
+
+        # Field-specific semantic key derivation
+        if field == "emotion":
+            # Use corrected emotion value as key (e.g., "sad", "happy", "neutral")
+            return str(corrected_value).lower()
+        elif field == "speech_rate":
+            # Use role key for speech rate (RuleApplier checks speaker_role in speech_rates)
+            return role_key
+        elif field == "pitch_shift_semitones":
+            # Use role key for pitch shifts
+            return role_key
+        elif field in ("pause_before_ms", "pause_after_ms"):
+            # Derive pause trigger from context or use "default"
+            # Could enhance with text_preview analysis, but keep simple for heuristic
+            if is_dialogue:
+                base_key = "dialogue_boundary"
+            else:
+                base_key = "default"
+            # Differentiate between pause_before and pause_after
+            return f"{base_key}_{'before' if field == 'pause_before_ms' else 'after'}"
+        else:
+            return "default"
 
 
 # ── Rule Applier ─────────────────────────────────────────────────────────────
