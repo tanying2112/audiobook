@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from '../i18n'
@@ -7,6 +8,7 @@ import AutoRunConfigForm from '../components/autorun/AutoRunConfigForm.vue'
 import AutoRunStatusPanel from '../components/autorun/AutoRunStatusPanel.vue'
 import AutoRunStageControl from '../components/autorun/AutoRunStageControl.vue'
 import AutopilotPreviewModal from '../components/autopilot/AutopilotPreviewModal.vue'
+import AnnotationImportDialog from '../components/import/AnnotationImportDialog.vue'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -46,6 +48,14 @@ const {
   projectId,
 } = useAutoRun()
 
+/** 标注 JSON 导入对话框开关 */
+const showAnnotationImport = ref(false)
+
+/** 预制标注导入完成 → 段落/路由已整体重写, 刷新自动运行状态 */
+async function onAnnotationsImported() {
+  await loadAutoRunStatus()
+}
+
 function handleViewIntermediate(stage: string) {
   router.push({ path: `/projects/${projectId}/runs`, query: { stage } })
 }
@@ -68,6 +78,14 @@ function handleRunFromStage(stage: string) {
         <h1>{{ t('auto_run.title') }}</h1>
         <p class="page-subtitle">{{ t('auto_run.subtitle') }}</p>
       </div>
+      <button
+        class="btn btn-outline touch-target"
+        @click="showAnnotationImport = true"
+        :aria-label="t('annotationImport.button')"
+      >
+        <Icon icon="mdi:file-import-outline" width="18" height="18" />
+        <span class="hidden-mobile">{{ t('annotationImport.button') }}</span>
+      </button>
     </header>
 
     <AutoRunConfigForm
@@ -130,6 +148,13 @@ function handleRunFromStage(stage: string) {
       :preview="autopilotPreview"
       @close="showAutopilotPreview = false"
       @confirm="handleStartAutopilot"
+    />
+
+    <AnnotationImportDialog
+      :show="showAnnotationImport"
+      :project-id="projectId"
+      @close="showAnnotationImport = false"
+      @imported="onAnnotationsImported"
     />
   </div>
 </template>

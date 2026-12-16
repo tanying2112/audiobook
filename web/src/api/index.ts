@@ -375,6 +375,44 @@ export async function getExportStatus(projectId: number): Promise<ExportStatusRe
   return data
 }
 
+// ── Export artifacts (P0 HTTP download closure) ───────────────────────────
+
+export interface ExportFileInfo {
+  filename: string
+  format: string
+  size_bytes: number
+  /** ISO 8601 modification time */
+  mtime: string
+  rel_path: string
+}
+
+export interface ExportFilesResponse {
+  project_id: number
+  export_dir: string
+  files: ExportFileInfo[]
+}
+
+export async function fetchExportFiles(projectId: number): Promise<ExportFilesResponse> {
+  const { data } = await api.get(`/api/projects/${projectId}/export/files`)
+  return data
+}
+
+/**
+ * Download an export artifact as a Blob via the shared axios client (so the
+ * Authorization header and refresh interceptor apply), then hand it to the
+ * browser as an object URL for saving.
+ */
+export async function downloadExportFile(projectId: number, relPath: string): Promise<Blob> {
+  const response = await api.get(`/api/projects/${projectId}/export/download`, {
+    params: { path: relPath },
+    responseType: 'blob',
+    // The response is a binary file; do not let the interceptor's JSON error
+    // normalization treat blob bodies as text.
+    timeout: 120000,
+  })
+  return response.data as Blob
+}
+
 // ── Characters ──────────────────────────────────────────────────────────
 
 export async function fetchCharacters(projectId: number): Promise<Character[]> {
@@ -392,7 +430,8 @@ export async function updateCharacter(
   characterId: number,
   payload: Partial<Character>,
 ): Promise<Character> {
-  const { data } = await api.put(`/api/projects/${projectId}/characters/${characterId}`, payload)
+  // Backend exposes PATCH (not PUT) on /characters/{id}; PUT would 405.
+  const { data } = await api.patch(`/api/projects/${projectId}/characters/${characterId}`, payload)
   return data
 }
 
@@ -665,6 +704,72 @@ export async function startAutopilot(projectId: number): Promise<AutoRunStatusRe
 
 export async function previewAutopilotConfig(projectId: number): Promise<AutopilotConfig> {
   const { data } = await api.get(`/api/projects/${projectId}/auto-run/autopilot/preview`)
+  return data
+}
+
+// ── Annotation Import (预制标注导入, Run A 形态前端复现) ──────────────────
+// 离线实验产出的标注 JSON (chNN.json 全量格式 / .jsonl 逐行归档) 直接写入
+// paragraphs / tts_edits / routings, checkpoint 重标至 synthesize 前 —
+// auto-run 借此跳过 LLM 标注链, 在前端复现 Run A 实验形态。
+
+export interface ImportedParagraphSummary {
+  index: number
+  /** 原标注 record 的 0-based idx; 纯合并碎段 (无对应 record) 为 null */
+  source_idx: number | null
+  speaker: string | null
+  emotion: string | null
+  is_dialogue: boolean
+  engine: string | null
+  voice_id: string | null
+  chars: number
+}
+
+export interface AnnotationImportResponse {
+  project_id: number
+  chapter_id: number
+  chapter_index: number
+  chapter_title: string | null
+  /** uploaded_file | chapter_raw_text | records_only */
+  source_mode: string
+  records_total: number
+  source_paragraphs: number | null
+  gap_positions: number
+  dropped_titles: string[]
+  previous_paragraphs_removed: number
+  paragraphs_imported: number
+  paragraphs: ImportedParagraphSummary[]
+  routing_rows: number
+  tts_edit_rows: number
+  analyzed_json_updated: boolean
+  warnings: string[]
+}
+
+export interface AnnotationImportOptions {
+  /** 覆盖文件内 chapter_index (.jsonl 逐行归档必须显式指定) */
+  chapterIndex?: number
+  /** narrator 注入与未知音色回退 (后端默认 zm_yunxi) */
+  narratorVoice?: string
+  /** 对 edited_text 应用实验 textnorm, 默认 true */
+  applyTextnorm?: boolean
+  /** 章节原文 .txt (启用忠实洞合并); 与标注文件按文件名 stem 配对 */
+  sourceText?: File | null
+}
+
+export async function importAnnotations(
+  projectId: number,
+  file: File,
+  options: AnnotationImportOptions = {},
+): Promise<AnnotationImportResponse> {
+  const formData = new FormData()
+  formData.append('file', file)
+  if (options.chapterIndex != null) formData.append('chapter_index', String(options.chapterIndex))
+  if (options.narratorVoice) formData.append('narrator_voice', options.narratorVoice)
+  if (options.applyTextnorm === false) formData.append('apply_textnorm', 'false')
+  if (options.sourceText) formData.append('source_text', options.sourceText)
+  const { data } = await api.post(`/api/projects/${projectId}/annotations/import`, formData, {
+    // 同 uploadFile: 让浏览器自动设置 multipart boundary
+    headers: { 'Content-Type': undefined },
+  })
   return data
 }
 

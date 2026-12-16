@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 from .api.ab_test_interceptor import ABTestMiddleware
 from .api.admin import router as admin_router
 from .api.agent_chat import router as agent_chat_router
+from .api.annotation_import import router as annotation_import_router
 from .api.audio_segments import router as audio_segments_router
 from .api.auto_run import router as auto_run_router
 from .api.books import router as books_router
@@ -112,11 +113,49 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Plugin loading failed (continuing without plugins): %s", e)
 
+    # Initialize TTS EngineRegistry with env config and warmup engines
+    try:
+        from .di import get_app_container
+        from .tts.engine import EngineRegistry
+        from .tts.port_factory import _build_config_from_env
+
+        container = get_app_container()
+        registry = container.get(EngineRegistry)
+        config = _build_config_from_env()
+        if config:
+            logger.info("Initializing TTS EngineRegistry with config: %s", list(config.keys()))
+            await registry.initialize(config)
+            # Warmup engines (load models) for health readiness
+            warmup_results = await registry.warmup()
+            loaded_engines = [name for name, ok in warmup_results.items() if ok]
+            if loaded_engines:
+                logger.info("TTS engines warmed up: %s", ", ".join(loaded_engines))
+            failed_engines = [name for name, ok in warmup_results.items() if not ok]
+            if failed_engines:
+                logger.warning("TTS engines failed to warmup: %s", ", ".join(failed_engines))
+    except Exception as e:
+        logger.warning("TTS EngineRegistry initialization failed (continuing without TTS engines): %s", e)
+
+    # Auto-start SOP background reflection thread (guarded by env var)
+    if os.getenv("AUDIOBOOK_SOP_AUTO_START", "false").lower() == "true":
+        from .pipeline.sop_reflection import start_sop_background_thread, stop_sop_background_thread
+
+        start_sop_background_thread(check_interval=30.0)
+        logger.info("[SOP] Auto-started background reflection thread")
+
     # Shutdown observability
     from .observability.metrics import shutdown_metrics
     from .observability.tracing import shutdown_tracing
 
     yield
+
+    # Stop SOP background thread on shutdown
+    if os.getenv("AUDIOBOOK_SOP_AUTO_START", "false").lower() == "true":
+        from .pipeline.sop_reflection import stop_sop_background_thread
+
+        stop_sop_background_thread()
+        logger.info("[SOP] Stopped background reflection thread")
+
     shutdown_tracing()
     shutdown_metrics()
 
@@ -217,6 +256,7 @@ app.include_router(harness_router, prefix="/api", dependencies=auth_dep)
 app.include_router(golden_router, prefix="/api", dependencies=auth_dep)
 app.include_router(auto_run_router, prefix="/api", dependencies=auth_dep)
 app.include_router(review_router, prefix="/api", dependencies=auth_dep)  # 人工终审门（合成前编辑与确认）
+app.include_router(annotation_import_router, prefix="/api", dependencies=auth_dep)  # 预制标注导入 (Run A 形态前端复现)
 if settings.DEBUG or settings.ENVIRONMENT == "development":
     app.include_router(mock_router, prefix="/api", dependencies=auth_dep)
 app.include_router(tts_voices_router, prefix="/api", dependencies=auth_dep)

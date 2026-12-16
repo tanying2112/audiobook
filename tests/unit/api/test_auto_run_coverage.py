@@ -31,7 +31,16 @@ class TestAutoRunHelpers:
 
     def test_stage_order(self):
         """Test stage order constant."""
-        assert _stage_order == ["extract", "analyze", "annotate", "edit", "audio_postprocess", "synthesize", "quality"]
+        assert _stage_order == [
+            "extract",
+            "analyze",
+            "annotate",
+            "edit",
+            "audio_director",
+            "audio_postprocess",
+            "synthesize",
+            "quality",
+        ]
 
     def test_active_runs_dict(self):
         """Test active runs global."""

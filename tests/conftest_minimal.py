@@ -317,6 +317,20 @@ def _force_torch_mock():
 # preserved). See the comment on the ``_reset_global_state`` teardown.
 CANONICAL_MOCKED_MODULES: dict = {}
 
+# ⚠️ Import the REAL scipy.signal BEFORE the mock loop below installs the
+# MagicMock ``torch``. export/music_bed_generator (情绪音乐床, f8027bb) does a
+# MODULE-level ``from scipy.signal import lfilter`` inside the canonical
+# package import, and a bare-MagicMock scipy cannot serve that submodule
+# import ("'scipy' is not a package"). Conversely, importing the real scipy
+# AFTER torch is shadowed also dies: scipy's array-api compat layer probes
+# ``torch.Tensor`` during import-time doc generation and crashes against the
+# mock with "issubclass() arg 2 must be a class". torch is not yet in
+# sys.modules here, so the import is clean; the loop below then skips scipy
+# per its "mocked only if not yet imported" rule and every later user
+# (``from scipy.signal import lfilter`` in music_bed_generator, lazy imports
+# in quality/*) gets the real module.
+import scipy.signal  # noqa: F401
+
 for mod_name in [
     "fitz",
     "pymupdf",
