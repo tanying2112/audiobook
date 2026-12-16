@@ -569,7 +569,7 @@ async def import_annotations(
 
     # 8) 路由审计: 复用 review._preview_for_paragraph (与合成零漂移), best-effort
     routing_rows = 0
-    for para, p in zip(new_paras, payloads):
+    for para, p in zip(new_paras, payloads, strict=False):
         try:
             preview = _preview_for_paragraph(para, chapter, project_id)
             base_reason = (preview.skip_reason if preview.skipped else preview.reasoning) or ""
@@ -655,7 +655,7 @@ async def import_annotations(
             voice_id=para.routing_voice_id,
             chars=len(para.edited_text or ""),
         )
-        for para, p in zip(new_paras, payloads)
+        for para, p in zip(new_paras, payloads, strict=False)
     ]
     chapter_id = chapter.id
     chapter_index_val = chapter.index

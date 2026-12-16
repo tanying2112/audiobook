@@ -38,6 +38,7 @@ from ..tts import RemoteTTSPort, TTSProsody, TTSStatus, TTSTaskPayload, TTSTaskR
 from ..tts.audio_semantic_cache import AudioSemanticCache, get_audio_semantic_cache
 from ..tts.clone import CloningConfig, VoiceCloningManager
 from ..tts.fake_port import FakeRemoteTTSPort
+from ..tts.pronunciation_dict import DictEntry
 from ..tts.streaming import StreamingTTSConfig, create_streaming_tts_engine
 from ..utils.ffmpeg_probe import get_duration_sync
 
@@ -340,9 +341,13 @@ _EDGE_TO_KOKORO: Dict[str, str] = {
     "ko-KR-InJoonNeural": "zm_yunjian",
 }
 
+# Reverse mapping: Kokoro voice ID -> Edge voice ID
+_KOKORO_TO_EDGE: Dict[str, str] = {v: k for k, v in _EDGE_TO_KOKORO.items()}
+
 
 def _normalize_voice_id(
-    voice_id: str, engine_choice: str, *, strict: bool = False, lang: Optional[str] = None
+    voice_id: str, engine_choice: str, *, strict: bool = False, lang: Optional[str] = None,
+    voice_preference: Optional[str] = None
 ) -> str:
     """Pick a voice_id understood by the chosen TTS engine.
 
@@ -382,7 +387,13 @@ def _normalize_voice_id(
     is_en = (lang or "zh-CN").split("-")[0].lower() == "en"
     if voice_id == "default":
         if engine_choice == "kokoro":
-            return "am_adam" if is_en else "zf_xiaoxiao"
+            # Use male voice for Chinese when preference is male
+            if is_en:
+                return "am_adam"
+            elif voice_preference == "male":
+                return "zm_yunjian"  # Male Chinese voice
+            else:
+                return "zf_xiaoxiao"  # Female Chinese voice (default)
         if engine_choice == "piper":
             return "en_US-hfc_male-medium" if is_en else "zh_CN-huayan-medium"
         return "en-US-GuyNeural" if is_en else "zh-CN-XiaoxiaoNeural"
@@ -417,7 +428,12 @@ def _normalize_voice_id(
         # 语言感知: en → am_adam)。
         if strict:
             return voice_id
-        return "am_adam" if is_en else "zf_xiaoxiao"
+        if is_en:
+            return "am_adam"
+        elif voice_preference == "male":
+            return "zm_yunjian"  # Male Chinese voice
+        else:
+            return "zf_xiaoxiao"  # Female Chinese voice (default)
     if engine_choice == "piper":
         # Piper's Chinese preset pool is tiny (``zh_CN-huayan-medium`` narrator +
         # ``zh_CN-shaoer-medium`` child); the analyse stage writes Edge-TTS voice
@@ -435,7 +451,11 @@ def _normalize_voice_id(
     # engine_choice == "edge": Edge accepts its own IDs and ignores Kokoro IDs;
     # map Kokoro IDs back to Edge if we get one (edge case).
     if not voice_id.startswith("zh-") and not voice_id.startswith("en-"):
-        # Unknown / Kokoro-style ID on edge engine. Strict mode honours it
+        # Unknown / Kokoro-style ID on edge engine. Try to map known Kokoro IDs
+        # to Edge equivalents first.
+        if voice_id in _KOKORO_TO_EDGE:
+            return _KOKORO_TO_EDGE[voice_id]
+        # Unknown / unmapped Kokoro-style ID. Strict mode honours it
         # (edge may reject honestly); non-strict falls back to the Edge default
         # (语言感知: en → en-US-GuyNeural)。en-* 前缀是 Edge 自家 ID, 原样接受。
         return voice_id if strict else ("en-US-GuyNeural" if is_en else "zh-CN-XiaoxiaoNeural")
@@ -779,7 +799,7 @@ class SynthesizePipeline:
 
         # Poll for completion
         poll_interval = 0.5  # seconds
-        max_wait = 300  # 5 minutes max
+        max_wait = 900  # 15 minutes max (increased for long paragraphs with 510-phoneme chunking)
         waited = 0.0
         result: Optional[TTSTaskResult] = None
 
@@ -2322,7 +2342,7 @@ def make_tts_routing_decision(inp: TtsRoutingInput) -> TtsRoutingDecision:
     # the honest accept/reject at synthesis time. When no binding matched
     # (``char is None``, voice_id == "default") keep the production-safe
     # fallback. See ``_normalize_voice_id`` docstring for the contract.
-    voice_id = _normalize_voice_id(voice_id, engine_choice, strict=(char is not None), lang=lang)
+    voice_id = _normalize_voice_id(voice_id, engine_choice, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference)
     # P1.9 red-line #1: ``prosody_overrides`` MUST carry the emotion-derived
     # ``volume`` and the emotion tag itself, not just rate/pitch. The acoustic
     # emotion map (``config.acoustic_mapping.get_emotion_map``) already maps
@@ -2372,12 +2392,12 @@ def make_tts_routing_decision(inp: TtsRoutingInput) -> TtsRoutingDecision:
     # —— Edge↔Kokoro ID 交叉映射 —— 避免跨引擎非法 ID 流到合成。
     if inp.manual_engine:
         if inp.manual_engine != engine_choice and not inp.manual_voice_id:
-            voice_id = _normalize_voice_id(voice_id, inp.manual_engine, strict=(char is not None), lang=lang)
+            voice_id = _normalize_voice_id(voice_id, inp.manual_engine, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference)
         engine_choice = inp.manual_engine
         fallback_engine = "kokoro" if engine_choice == "edge" else "edge"
         reasoning += f"; manual engine override → {engine_choice}"
     if inp.manual_voice_id:
-        voice_id = _normalize_voice_id(inp.manual_voice_id, engine_choice, strict=True, lang=lang)
+        voice_id = _normalize_voice_id(inp.manual_voice_id, engine_choice, strict=True, lang=lang, voice_preference=inp.voice_preference)
         reasoning += f"; manual voice override → {voice_id}"
 
     prosody_overrides = {
@@ -2416,6 +2436,8 @@ def build_routing_input(
     para: Optional[Any],
     chapter: Optional[Any],
     project_id: Optional[int],
+    voice_preference: Optional[str] = None,
+    speech_rate_preference: Optional[str] = None,
 ) -> Optional[TtsRoutingInput]:
     """Build the exact ``TtsRoutingInput`` ``SynthesizeStage.run`` would build.
 
@@ -2513,13 +2535,16 @@ def build_routing_input(
         cumulative_cost_usd=0.0,
         cost_limit_per_book=20.0,
         cost_limit_per_chapter=5.0,
-        prefer_local=True,
+        prefer_local=False,
         # 人工终审覆盖 (Manual Review Gate)：getattr 容错 —— 测试替身/旧
         # 段落对象无此属性时不覆盖，走自动决策。
         manual_voice_id=(getattr(para, "manual_voice_id", None) if para else None),
         manual_engine=(getattr(para, "manual_engine", None) if para else None),
         # v6 逐句三轴导演覆盖
         sentence_overrides=(getattr(para, "sentence_overrides", None) if para else None),
+        # v0.4 全局偏好 (来自 AutoRunConfig)
+        voice_preference=voice_preference,
+        speech_rate_preference=speech_rate_preference,
         contract_version=1,
     )
 
