@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 @dataclass
 class EmotionSegment:
     """情绪时间线分段."""
+
     start_s: float
     end_s: float
     emotion: str
@@ -35,7 +36,7 @@ CHORDS = {
     "Am": [45, 57, 60, 64],
     "F": [41, 53, 57, 60],
     "E": [40, 52, 56, 59],
-    "Am5": [45, 57, 64],      # 无三度的力量和弦
+    "Am5": [45, 57, 64],  # 无三度的力量和弦
     # 大调系
     "C": [48, 55, 60, 64],
     "G": [43, 55, 59, 62],
@@ -98,7 +99,7 @@ def synth_pad_chord(
     n_samples: int,
     notes: List[int],
     sr: int = DEFAULT_SR,
-    detune_pct: float = 0.0012,      # ±0.12%
+    detune_pct: float = 0.0012,  # ±0.12%
     harm2_gain: float = 0.45,
     harm3_gain: float = 0.22,
 ) -> np.ndarray:
@@ -113,7 +114,7 @@ def synth_pad_chord(
             fd = f * (1 + sign * detune_pct)
             w = 2 * np.pi * fd * t
             out += np.sin(w) + harm2_gain * np.sin(2 * w) + harm3_gain * np.sin(3 * w)
-    out /= (len(notes) * 2)
+    out /= len(notes) * 2
     return out.astype(np.float32)
 
 
@@ -178,11 +179,11 @@ def build_heartbeat(
         s = k * beat
         end_lub = s + len(lub)
         if end_lub <= total_n:
-            out[s:end_lub] += lub[:total_n - s]
+            out[s:end_lub] += lub[: total_n - s]
         d = s + gap
         end_dub = d + len(dub)
         if d < total_n:
-            out[d:min(end_dub, total_n)] += dub[:total_n - d]
+            out[d : min(end_dub, total_n)] += dub[: total_n - d]
         k += 1
     return out
 
@@ -231,8 +232,8 @@ def schroeder_reverb(x: np.ndarray, sr: int) -> np.ndarray:
 
 def measure_lufs_ebur128(path: Path) -> float:
     """用 ffmpeg ebur128 测量 integrated loudness (LUFS)."""
-    import subprocess
     import re
+    import subprocess
 
     r = subprocess.run(
         ["ffmpeg", "-hide_banner", "-nostats", "-i", str(path), "-af", "ebur128=peak=true", "-f", "null", "-"],
@@ -330,7 +331,6 @@ def generate_music_bed(
 
     # 2. 生成 pad (和弦 pad + 交叉淡入淡出 + LFO + 带通)
     pad = np.zeros(total_n, dtype=np.float32)
-    chord_dur = 8.0  # 每个和弦 8 秒
     crossfade_s = 2.5  # 交叉淡入淡出 2.5s
 
     for t0, t1, chords, base_db in merged:
@@ -356,7 +356,7 @@ def generate_music_bed(
                 env[:fi] = 0.5 * (1 - np.cos(np.linspace(0, np.pi, fi)))
             if n_ch >= fo:
                 env[-fo:] = 0.5 * (1 + np.cos(np.linspace(0, np.pi, fo)))
-            pad[cs:cs + n_ch] += w * env * (10 ** (base_db / 20))
+            pad[cs : cs + n_ch] += w * env * (10 ** (base_db / 20))
 
     # 慢 LFO 调制 (0.08Hz, 深度 0.12)
     t_bed = np.arange(total_n) / sr
@@ -427,7 +427,9 @@ def generate_music_bed(
     sf.write(str(out_path), bed, sr, subtype="PCM_16")
     tmp_path.unlink(missing_ok=True)
 
-    logger.info(f"[music_bed] generated: {out_path} ({total_duration_s:.1f}s, {bed_lufs:.1f} LUFS -> gain {gain_db:+.1f}dB -> {BED_TARGET_LUFS} LUFS)")
+    logger.info(
+        f"[music_bed] generated: {out_path} ({total_duration_s:.1f}s, {bed_lufs:.1f} LUFS -> gain {gain_db:+.1f}dB -> {BED_TARGET_LUFS} LUFS)"
+    )
     return out_path
 
 
@@ -453,11 +455,13 @@ def build_timeline_from_paragraphs(
         dur_s = (p.get("duration_ms") or 3000) / 1000.0
         emotion = p.get("emotion") or "neutral"
         intensity = p.get("emotion_intensity") or default_intensity
-        timeline.append(EmotionSegment(
-            start_s=cur_s,
-            end_s=cur_s + dur_s,
-            emotion=emotion,
-            intensity=max(0.0, min(1.0, intensity)),
-        ))
+        timeline.append(
+            EmotionSegment(
+                start_s=cur_s,
+                end_s=cur_s + dur_s,
+                emotion=emotion,
+                intensity=max(0.0, min(1.0, intensity)),
+            )
+        )
         cur_s += dur_s + gap_between
     return timeline

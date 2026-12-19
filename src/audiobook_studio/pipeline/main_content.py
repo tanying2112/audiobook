@@ -21,11 +21,68 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, List, Optional, Tuple
+
+import yaml
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["MainContentResult", "extract_main_content", "split_blocks"]
+__all__ = ["MainContentResult", "extract_main_content", "split_blocks", "join_hard_wrapped_lines", "remove_textbook_boilerplate", "load_textbook_config"]
+
+# ── Config loading ─────────────────────────────────────────────────────────────
+
+_CONFIG_CACHE: Optional[dict] = None
+# Go up from src/audiobook_studio/pipeline/ to project root, then config/
+_CONFIG_PATH = Path(__file__).resolve().parent.parent.parent.parent / "config" / "textbook_patterns.yaml"
+
+
+def load_textbook_config() -> dict:
+    """Load textbook patterns from YAML config (cached)."""
+    global _CONFIG_CACHE
+    if _CONFIG_CACHE is None:
+        if _CONFIG_PATH.exists():
+            with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+                _CONFIG_CACHE = yaml.safe_load(f)
+        else:
+            logger.warning(f"[main-content] Config not found at {_CONFIG_PATH}, using defaults")
+            _CONFIG_CACHE = {}
+    return _CONFIG_CACHE
+
+
+def get_boilerplate_patterns() -> List[Tuple[str, bool]]:
+    """Get boilerplate patterns as list of (pattern, is_regex) tuples."""
+    config = load_textbook_config()
+    patterns = []
+    for item in config.get("boilerplate_patterns", []):
+        pattern = item.get("pattern", "")
+        is_regex = item.get("is_regex", False)
+        if pattern:
+            patterns.append((pattern, is_regex))
+    return patterns
+
+
+def get_hard_linebreak_config() -> dict:
+    """Get hard linebreak merging config."""
+    config = load_textbook_config()
+    return config.get("hard_linebreak", {
+        "max_line_len": 60,
+        "merge_threshold": 0.8,
+        "sentence_end_punct": "。！？.!?"
+    })
+
+
+def get_content_whitelist() -> List[Tuple[str, bool]]:
+    """Get content whitelist patterns (should NOT be removed)."""
+    config = load_textbook_config()
+    patterns = []
+    for item in config.get("content_whitelist", []):
+        pattern = item.get("pattern", "")
+        is_regex = item.get("is_regex", False)
+        if pattern:
+            patterns.append((pattern, is_regex))
+    return patterns
+
 
 # ── Env switches ─────────────────────────────────────────────────────────────
 # MAIN_CONTENT_FILTER_ENABLED (default on) gates the whole trimming step.
@@ -67,6 +124,15 @@ _FRONT_MATTER_RE = re.compile(
     r"|reproduced,?\s+modified|no copying|file sharing|retrieval system)",
 )
 
+# Textbook-specific headers/footers (Chinese medical/academic textbooks)
+_TEXTBOOK_BOILERPLATE_RE = re.compile(
+    r"(本章数字资源|本章思维导图|本章目标测试|本章小结|本章习题|本章参考文献"
+    r"|第[一二三四五六七八九十]+篇\s+[^\n]{2,30}"
+    r"|第[一二三四五六七八九十]+章\s+[^\n]{2,30}"
+    r"|（[^）]{2,10}）\s*$"
+    r"|\[\d+\]\s*$)"
+)
+
 # © alone is NOT a front-matter signal: Chinese books' OCR often turns the
 # bullet ● into ©, so body paragraphs can contain it. Require co-occurrence
 # with a genuine copyright/ISBN/publisher keyword within the same block.
@@ -78,6 +144,179 @@ _COPYRIGHT_SYMBOL_RE = re.compile(
 
 def _is_front_matter_text(text: str) -> bool:
     return bool(_FRONT_MATTER_RE.search(text) or _COPYRIGHT_SYMBOL_RE.search(text))
+
+
+def _is_textbook_boilerplate(text: str) -> bool:
+    """Check if text contains textbook-specific boilerplate (headers/footers).
+
+    Uses patterns from config/textbook_patterns.yaml for block-level detection.
+    """
+    # Check against config-based patterns
+    for pattern, is_regex in get_boilerplate_patterns():
+        if is_regex:
+            if re.search(pattern, text):
+                return True
+        else:
+            if pattern in text:
+                return True
+    return False
+
+
+# Sentence-ending punctuation for Chinese and English
+_SENT_END_RE = re.compile(r"[。！？.!?]\s*$")
+
+
+def join_hard_wrapped_lines(text: str) -> tuple[str, int]:
+    """Join hard-wrapped lines in extracted text.
+
+    Many PDF extractions produce text with hard line wraps at ~40-80 characters.
+    This function merges lines that don't end with sentence-ending punctuation
+    with the following line, preserving paragraph boundaries (double newlines).
+
+    Args:
+        text: Raw extracted text with hard wraps
+
+    Returns:
+        Tuple of (text with hard wraps removed, number of line merges performed)
+    """
+    if not text:
+        return text, 0
+
+    # Load config for sentence end punctuation
+    config = get_hard_linebreak_config()
+    sent_end_punct = config.get("sentence_end_punct", "。！？.!?")
+    sent_end_re = re.compile(rf"[{re.escape(sent_end_punct)}]\s*$")
+
+    # Split by paragraph boundaries (double newlines) to preserve structure
+    para_starts = [0]
+    para_ends = []
+    for match in re.finditer(r"\n\s*\n", text):
+        para_ends.append(match.start())
+        para_starts.append(match.end())
+    para_ends.append(len(text))
+
+    processed_paragraphs = []
+    total_merges = 0
+
+    for start, end in zip(para_starts, para_ends, strict=True):
+        para = text[start:end]
+        if not para.strip():
+            continue
+
+        # Split paragraph into lines
+        lines = para.split("\n")
+        if len(lines) <= 1:
+            processed_paragraphs.append(para.strip())
+            continue
+
+        # Join lines that don't end with sentence punctuation
+        joined_lines = []
+        current_line = ""
+
+        for line in lines:
+            stripped = line.strip()
+            if not stripped:
+                # Empty line within paragraph - keep as paragraph break
+                if current_line:
+                    joined_lines.append(current_line)
+                    current_line = ""
+                continue
+
+            if current_line:
+                current_line += " " + stripped
+            else:
+                current_line = stripped
+
+            # Check if this line ends with sentence punctuation
+            if sent_end_re.search(stripped):
+                joined_lines.append(current_line)
+                current_line = ""
+
+        # Don't forget the last line if it doesn't end with punctuation
+        if current_line:
+            joined_lines.append(current_line)
+
+        # Count merges in this paragraph
+        para_merges = len(lines) - len(joined_lines)
+        total_merges += para_merges
+        processed_paragraphs.append("\n".join(joined_lines))
+
+    return "\n\n".join(processed_paragraphs), total_merges
+
+# Textbook boilerplate patterns to remove inline (fallback defaults if config not loaded)
+_TEXTBOOK_INLINE_PATTERNS = [
+    r"本章数字资源",
+    r"本章思维导图",
+    r"本章目标测试",
+    r"本章小结",
+    r"本章习题",
+    r"本章参考文献",
+    r"（[^）]{2,10}）\s*$",  # Author name at end of line
+    r"\[\d+\]\s*$",  # Page numbers like [123] at end of line
+    r"第[一二三四五六七八九十]+篇\s+[^\n]{2,30}",  # Running headers like "第一篇 医学的起源与发展" (part-level running headers)
+    # Note: 第X章 patterns are NOT removed here to preserve chapter titles
+    # Running headers at chapter level are handled by main_content block filtering
+]
+
+
+def _get_inline_patterns() -> List[Tuple[str, bool]]:
+    """Get inline boilerplate patterns from config, with fallback to defaults.
+
+    Returns:
+        List of (pattern, is_regex) tuples.
+    """
+    config = load_textbook_config()
+    patterns = []
+    for item in config.get("boilerplate_patterns", []):
+        pattern = item.get("pattern", "")
+        is_regex = item.get("is_regex", False)
+        if pattern:
+            patterns.append((pattern, is_regex))
+    # If config is empty or missing, use defaults with is_regex flags
+    if not patterns:
+        patterns = [(p, True) for p in _TEXTBOOK_INLINE_PATTERNS]
+    return patterns
+
+
+def remove_textbook_boilerplate(text: str) -> str:
+    """Remove textbook-specific boilerplate patterns from text.
+
+    This removes inline headers/footers that are commonly found in Chinese
+    academic/medical textbooks but are not part of the main content.
+
+    Args:
+        text: Text possibly containing textbook boilerplate
+
+    Returns:
+        Text with boilerplate removed
+    """
+    if not text:
+        return text
+
+    result = text
+    removed_patterns = []
+    patterns = _get_inline_patterns()
+
+    for pattern, is_regex in patterns:
+        # Count occurrences before removal
+        flags = re.MULTILINE if is_regex else 0
+        matches = re.findall(pattern, result, flags)
+        if matches:
+            removed_patterns.extend(matches)
+            # Remove the pattern and any surrounding whitespace/newlines
+            result = re.sub(pattern, "", result, flags=flags)
+
+    # Clean up multiple consecutive newlines
+    result = re.sub(r"\n{3,}", "\n\n", result)
+    # Clean up lines that are only whitespace
+    lines = result.split("\n")
+    cleaned_lines = [line for line in lines if line.strip() or line == ""]
+    result = "\n".join(cleaned_lines)
+
+    if removed_patterns:
+        logger.info(f"[main-content] Removed {len(removed_patterns)} textbook boilerplate patterns: {set(removed_patterns)}")
+
+    return result.strip()
 
 
 _PROMO_BACK_RE = re.compile(
@@ -100,7 +339,15 @@ _ACTIVITY_RE = re.compile(
     re.MULTILINE,
 )
 
-_CHAPTER_HEAD_RE = re.compile(r"(?i)^\s*(chapter|part|section)\b[\s\d\w]*$")
+# Chapter/section heading patterns (English + Chinese)
+# Matches: "Chapter 1", "Part I", "Section 2", "第一章", "第一节", "一、", "二、" etc.
+_CHAPTER_HEAD_RE = re.compile(
+    r"(?im)^\s*("
+    r"chapter|part|section"  # English
+    r"|第[一二三四五六七八九十百千万\d]+[章节篇]"  # Chinese: 第X章/节/篇
+    r"|[一二三四五六七八九十百千万\d]+[、.]"  # Chinese numbered: 一、 二、 1. 2.
+    r")\b[\s\d\w\|\-\u4e00-\u9fff]*$"
+)
 
 # Table-of-contents line: dot/cjk-dot/garbled leaders then a page number.
 _TOC_LINE_RE = re.compile(r"([.·…•_]|\bc\b){4,}[\s\d]{1,5}$|\.\s*\.\s*\.\s*.*\d+\s*$")
@@ -151,7 +398,7 @@ def is_noncontent_block(block: str, prev_non: bool = False, next_non: bool = Fal
         return False
 
     # Strong front/back/promo signals.
-    if _is_front_matter_text(text) or _PROMO_BACK_RE.search(text):
+    if _is_front_matter_text(text) or _PROMO_BACK_RE.search(text) or _is_textbook_boilerplate(text):
         return True
 
     # Activity/exercise instructions.
@@ -525,6 +772,14 @@ def extract_main_content(
 
     if len(text) < MIN_INPUT_CHARS:
         return MainContentResult(text=text, method="passthrough")
+
+    # Pre-process: normalize hard-wrapped lines and remove textbook boilerplate
+    text, wrap_merges = join_hard_wrapped_lines(text)
+    if wrap_merges > 0:
+        logger.info(f"[main-content] Normalized {wrap_merges} hard-wrapped lines")
+
+    text = remove_textbook_boilerplate(text)
+    # Logging is now done inside remove_textbook_boilerplate
 
     # Optional LLM boundary refinement first; heuristics always computed as
     # fallback / merge base.

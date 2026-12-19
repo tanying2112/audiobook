@@ -7,6 +7,41 @@
 - FakeRemoteTTSPort 捕获逐句 payload.text/voice_id 断言
 """
 
+# ═══════════════════════════════════════════════════════════════════════════
+# Restore real soundfile module (conftest_minimal replaces it with MagicMock)
+# ═══════════════════════════════════════════════════════════════════════════
+import importlib.util
+import sys
+import os
+
+
+def _restore_real_module(name: str, path: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    sys.modules[name] = mod
+    return mod
+
+
+# _soundfile is a C extension submodule that soundfile.py depends on;
+# it must also be real (mock doesn't bring _ffi).
+_VENV_SP = os.path.join(os.path.dirname(__file__), "..", "..", "..", ".venv", "lib", "python3.11", "site-packages")
+_sf = None
+if os.path.exists(os.path.join(_VENV_SP, "soundfile.py")):
+    try:
+        if not hasattr(sys.modules.get("_soundfile"), "_ffi"):
+            _restore_real_module("_soundfile", os.path.join(_VENV_SP, "_soundfile.py"))
+    except Exception:
+        pass
+    try:
+        _sf = _restore_real_module("soundfile", os.path.join(_VENV_SP, "soundfile.py"))
+    except Exception:
+        pass
+if _sf is None:
+    import soundfile as sf  # noqa: F401
+else:
+    sf = _sf  # noqa: F811
+
 import pytest
 from unittest.mock import MagicMock, patch
 

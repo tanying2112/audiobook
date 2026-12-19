@@ -226,7 +226,7 @@ def parse_blend_voice(voice_id: str) -> Optional[List[Tuple[str, float]]]:
         total = sum(weights)
         if total <= 0:  # all weights zero ("a*0+b*0") -> equal weights
             return [(name, 1.0 / n_total) for name in names]
-        return [(name, w / total) for name, w in zip(names, weights)]
+        return [(name, w / total) for name, w in zip(names, weights, strict=False)]
     elif explicit_sum < 1.0:
         missing_share = (1.0 - explicit_sum) / n_missing
     else:
@@ -235,7 +235,7 @@ def parse_blend_voice(voice_id: str) -> Optional[List[Tuple[str, float]]]:
     total = sum(weights)
     if total <= 0:  # degenerate weights -> equal weights
         return [(name, 1.0 / n_total) for name in names]
-    return [(name, w / total) for name, w in zip(names, weights)]
+    return [(name, w / total) for name, w in zip(names, weights, strict=False)]
 
 
 def _kokoro_voice_lang(voice_id: str) -> str:
