@@ -146,6 +146,76 @@ class RuleSegmenter(BaseSegmenter):
         super().__init__(config)
         self._nlp = None
 
+    def _normalize_hard_wraps(self, text: str) -> tuple[str, int]:
+        """Normalize hard-wrapped lines in text.
+
+        Joins lines that are broken mid-sentence (no sentence-ending punctuation)
+        with the following line, while preserving paragraph boundaries (double newlines).
+
+        Args:
+            text: Input text with potential hard wraps
+
+        Returns:
+            Tuple of (normalized_text, merge_count)
+        """
+        if not text:
+            return text, 0
+
+        # Split by paragraph boundaries (double newlines) to preserve structure
+        para_starts = [0]
+        para_ends = []
+        for match in re.finditer(r"\n\s*\n", text):
+            para_ends.append(match.start())
+            para_starts.append(match.end())
+        para_ends.append(len(text))
+
+        processed_paragraphs = []
+        total_merges = 0
+        sentence_end_re = re.compile(r"[。！？.!?]\s*$")
+
+        for start, end in zip(para_starts, para_ends, strict=True):
+            para = text[start:end]
+            if not para.strip():
+                continue
+
+            lines = para.split("\n")
+            if len(lines) <= 1:
+                processed_paragraphs.append(para.strip())
+                continue
+
+            joined_lines = []
+            current_line = ""
+
+            for line in lines:
+                stripped = line.strip()
+                if not stripped:
+                    if current_line:
+                        joined_lines.append(current_line)
+                        current_line = ""
+                    continue
+
+                if current_line:
+                    current_line += " " + stripped
+                else:
+                    current_line = stripped
+
+                if sentence_end_re.search(stripped):
+                    joined_lines.append(current_line)
+                    current_line = ""
+
+            if current_line:
+                joined_lines.append(current_line)
+
+            # Count merges in this paragraph
+            para_merges = len(lines) - len(joined_lines)
+            total_merges += para_merges
+            processed_paragraphs.append("\n".join(joined_lines))
+
+        result = "\n\n".join(processed_paragraphs)
+        if total_merges > 0:
+            logger.info(f"[segment] Normalized {total_merges} hard-wrapped line breaks")
+        return result, total_merges
+
     def _get_nlp(self):
         """Lazy load spaCy model."""
         if self._nlp is None:
@@ -172,6 +242,11 @@ class RuleSegmenter(BaseSegmenter):
 
     def segment(self, text: str) -> SegmentationResult:
         """Segment using rule-based approach."""
+        # Normalize hard-wrapped lines before segmentation
+        text, wrap_merges = self._normalize_hard_wraps(text)
+        if wrap_merges > 0:
+            logger.info(f"[segment] Pre-processed text: merged {wrap_merges} hard-wrapped lines")
+
         nlp = self._get_nlp()
 
         if nlp is not None:
@@ -182,6 +257,8 @@ class RuleSegmenter(BaseSegmenter):
         # Post-process: merge short header-like paragraphs
         merged_segments = self._post_process_segments(result.segments, text)
         result.segments = merged_segments
+        if wrap_merges > 0:
+            result.stats["hard_wrap_merges"] = wrap_merges
         return result
 
     def _segment_with_spacy(self, text: str, nlp) -> SegmentationResult:

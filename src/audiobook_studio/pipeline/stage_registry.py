@@ -322,6 +322,10 @@ class ExtractStage(StageHandler):
         result._chapter_id = chapter_result.id
 
         # Create Paragraph records from extracted text (split by double newlines)
+        import logging
+        logger = logging.getLogger(__name__)
+        rt = result.raw_text or ""
+        logger.info(f"[DEBUG ExtractStage.apersist] raw_text length: {len(rt)}, first 100: {rt[:100]!r}")
         raw_text = result.raw_text or ""
         if raw_text:
             # Split by double newlines, filter empty segments
@@ -1047,7 +1051,13 @@ class SynthesizeStage(StageHandler):
         # 标注 or-回退、voice_map 回退、edited_text 规则、空文本跳过均在
         # build_routing_input 内实现。空文本（含 edited_text=="" 的有意清空段）
         # 返回 None → 跳过合成。
-        input_data = build_routing_input(para, chapter, kwargs.get("project_id"))
+        input_data = build_routing_input(
+            para,
+            chapter,
+            kwargs.get("project_id"),
+            voice_preference=kwargs.get("voice_preference"),
+            speech_rate_preference=kwargs.get("speech_rate_preference"),
+        )
         if input_data is None:
             logger.info(
                 "Synthesize skipped paragraph %s (empty/whitespace text, project=%s)",
@@ -1147,8 +1157,33 @@ class QualityStage(StageHandler):
                 sfx_tags=para.sfx_tags or [],
             )
 
-        # Build routing decision mock
+        # Build routing decision mock with realistic duration estimate
         from ..schemas.tts_routing import TtsRoutingDecision
+
+        # Estimate duration based on text length and speech rate
+        # Average English: ~130 words/min, Chinese: ~200 chars/min
+        # Adjust for speech_rate (1.0 = normal)
+        text_for_duration = (
+            (para.edited_text if para and para.edited_text is not None else (para.text if para else "")) or ""
+        )
+        speech_rate = (para.speech_rate if para and para.speech_rate is not None else 1.0)
+        if text_for_duration:
+            # Heuristic: ~5 chars/word for English, 1 char/word for Chinese
+            word_count = len(text_for_duration) / 5 if any(
+                '一' <= c <= '鿿' for c in text_for_duration[:50]
+            ) else len(text_for_duration.split())
+            # Base rate: 130 wpm for English, 200 cpm for Chinese ≈ 2.2 wps / 3.3 cps
+            chars_per_second = 13 if any(
+                '一' <= c <= '鿿' for c in text_for_duration[:50]
+            ) else 2.2
+            estimated_seconds = (len(text_for_duration) / chars_per_second) / speech_rate
+            # Add pauses: ~300ms before + 500ms after + ~150ms per comma/period
+            pause_ms = 800 + text_for_duration.count(',') * 150 + text_for_duration.count('.') * 150
+            estimated_duration_ms = int((estimated_seconds * 1000) + pause_ms)
+            # Clamp to reasonable bounds
+            estimated_duration_ms = max(500, min(estimated_duration_ms, 60000))
+        else:
+            estimated_duration_ms = 3000  # fallback
 
         routing = TtsRoutingDecision(
             segment_id=f"seg_{para.id if para else 'unknown'}",
@@ -1156,7 +1191,7 @@ class QualityStage(StageHandler):
             voice_id="v1",
             fallback_engine="kokoro",
             reasoning="Mock routing for quality check",
-            estimated_duration_ms=3000,
+            estimated_duration_ms=estimated_duration_ms,
         )
 
         audio_path = ""
