@@ -86,14 +86,12 @@ jobs:
       - name: Run tests
         env:
           MOCK_LLM: "true"
-          PYTHONPATH: "."
         run: |
           pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --random-order --random-order-seed=20260826
 
       - name: Coverage gate
         env:
           MOCK_LLM: "true"
-          PYTHONPATH: "."
         run: |
           pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --cov=src/audiobook_studio --cov-branch --cov-fail-under=81  # ratchet: target 85, see pyproject.toml [tool.coverage.report]
 
@@ -177,7 +175,6 @@ jobs:
       - name: Run native codec + tts unit tests
         env:
           MOCK_LLM: "true"
-          PYTHONPATH: "."
         run: |
           # tests/unit/codec 在本平台有官方 wheel，collect_ignore 不触发，真实运行。
           # 显式剔除一处与本次无关的预存失败 test_probe_kokoro_model_present
@@ -190,9 +187,9 @@ jobs:
         if: always()
         continue-on-error: true
         env:
-          PYTHONPATH: "."
           ENABLE_LOCAL_TTS: "true"
         run: |
+          PYTHONPATH=. python scripts/fallback_chain_e2e_test.py
           # 真实 Kokoro/Edge 音视后端端到端验证（红线#2：禁伪造真音频）。
           # 该脚本在真实依赖缺失/网络不可达时自行 pytest.skip，故 continue-on-error，
           # 不阻塞原生 codec/tts 单元测试这道主线门禁。
