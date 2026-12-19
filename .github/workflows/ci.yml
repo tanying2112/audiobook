@@ -72,6 +72,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          # Install opentelemetry first to avoid namespace package issues with fastapi>=0.115 telemetry
+          pip install "opentelemetry-api>=1.20.0" "opentelemetry-sdk>=1.20.0"
           pip install ".[dev]"
           # Install uv for faster installs if available
           pip install uv
@@ -172,6 +174,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
+          # Install opentelemetry first to avoid namespace package issues with fastapi>=0.115 telemetry
+          pip install "opentelemetry-api>=1.20.0" "opentelemetry-sdk>=1.20.0"
           pip install ".[dev]"
 
       - name: Run native codec + tts unit tests
@@ -340,6 +344,8 @@ jobs:
       - name: Install dependencies (with evolution extra)
         run: |
           python -m pip install --upgrade pip
+          # Install opentelemetry first to avoid namespace package issues with fastapi>=0.115 telemetry
+          pip install "opentelemetry-api>=1.20.0" "opentelemetry-sdk>=1.20.0"
           pip install ".[dev,evolution]"
 
       - name: Set env for autonomous iteration
