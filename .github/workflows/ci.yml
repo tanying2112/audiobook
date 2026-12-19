@@ -88,16 +88,16 @@ jobs:
           MOCK_LLM: "true"
         run: |
           pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --random-order --random-order-seed=20260826 \
-            --deselect tests/unit/tasks/test_export_tasks.py \
-            --deselect tests/unit/test_export_tasks_signature_regression.py
+            --ignore=tests/unit/tasks/test_export_tasks.py \
+            --ignore=tests/unit/test_export_tasks_signature_regression.py
 
       - name: Coverage gate
         env:
           MOCK_LLM: "true"
         run: |
           pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --cov=src/audiobook_studio --cov-branch --cov-fail-under=81 \
-            --deselect tests/unit/tasks/test_export_tasks.py \
-            --deselect tests/unit/test_export_tasks_signature_regression.py
+            --ignore=tests/unit/tasks/test_export_tasks.py \
+            --ignore=tests/unit/test_export_tasks_signature_regression.py
 
       - name: Cleanup sensitive files
         if: always()
