@@ -9,7 +9,7 @@ description = "Audiobook Studio - AI-powered audiobook generation pipeline"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "fastapi>=0.109.0",
+    "fastapi>=0.109.0,<0.115.0",  # <0.115 to avoid opentelemetry namespace package issue at import time
     "uvicorn>=0.27.0",
     "sqlalchemy[asyncio]>=2.0.0",
     "alembic>=1.13.0",
