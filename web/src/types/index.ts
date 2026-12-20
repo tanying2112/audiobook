@@ -129,6 +129,43 @@ export interface QualityResult {
   needs_regeneration?: boolean
 }
 
+export interface QualityReportSegment {
+  segment_id: string
+  duration_ms: number
+  silence_detected: boolean
+  silence_ratio: number
+  corruption_detected: boolean
+  corruption_error?: string | null
+  clipping_detected: boolean
+  peak_db: number
+  rms_db: number
+  mos?: number | null
+  utmos?: number | null
+  wer?: number | null
+  voice_cosine?: number | null
+  metrics_status?: string | null
+  needs_manual_review: boolean
+  passed: boolean
+  issues: string[]
+}
+
+export interface QualityReport {
+  project_id: string
+  chapter_index: number
+  total_segments: number
+  passed_segments: number
+  failed_segments: number
+  segment_results: QualityReportSegment[]
+  overall_passed: boolean
+  generated_at: string
+  mock_mode: boolean
+  metrics_status: string
+  voice_cosine_mean?: number | null
+  chapter_voice_cosine_means?: Record<string, number>
+  drift_alerts?: Array<Record<string, unknown>>
+  breach_reason?: string | null
+}
+
 export interface PaginatedResponse<T> {
   items: T[]
   total: number

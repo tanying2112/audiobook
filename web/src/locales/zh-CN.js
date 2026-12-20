@@ -645,6 +645,10 @@ export default {
     error: '异常',
     overall_completion: '整体完成度',
     view_details: '查看详情',
+    mock_mode: '模拟模式',
+    rules_only: '规则-only 质检',
+    rules_only_note: '声学模型指标已禁用;此结果仅反映规则检查,不代表真实声学质量。',
+    segment_summary: '通过 {passed}/{total} 个片段',
   },
 
   // HarnessDashboard 页面 HarnessDashboard Page

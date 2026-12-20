@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { Project, Chapter, Paragraph, AudioSegment, Character, QualityResult } from '../types'
+import type { Project, Chapter, Paragraph, AudioSegment, Character, QualityResult, QualityReport } from '../types'
 import { useAuthStore } from '../stores/auth'
 import { t } from '../i18n'
 
@@ -315,6 +315,16 @@ export async function triggerRegeneration(paragraphId: number): Promise<void> {
 
 export async function fetchQualityResults(paragraphId: number): Promise<QualityResult[]> {
   const { data } = await api.get(`/api/paragraphs/${paragraphId}/quality`)
+  return data
+}
+
+export async function fetchChapterQualityReport(
+  projectId: number,
+  chapterIndex: number,
+): Promise<QualityReport> {
+  const { data } = await api.get(`/api/projects/${projectId}/quality-report`, {
+    params: { chapter_index: chapterIndex },
+  })
   return data
 }
 

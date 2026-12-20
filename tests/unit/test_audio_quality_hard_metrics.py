@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import sysconfig
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +43,7 @@ def _restore_real_module(name: str, path: str):
 # 先确保 _soundfile 真实可导入，再加载 soundfile.py。
 import os as _os
 
-_VENV_SP = "/Users/guwj/Documents/audiobook/.venv/lib/python3.12/site-packages"
+_VENV_SP = sysconfig.get_paths().get("purelib", "")
 sf = None
 if _os.path.exists(f"{_VENV_SP}/soundfile.py"):
     try:  # _soundfile C 扩展若已被 mock，尝试先恢复真实

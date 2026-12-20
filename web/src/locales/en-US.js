@@ -648,6 +648,10 @@ export default {
     error: 'Error',
     overall_completion: 'Overall Completion',
     view_details: 'View Details',
+    mock_mode: 'Mock mode',
+    rules_only: 'Rules-only checks',
+    rules_only_note: 'Acoustic model metrics are disabled; this result reflects rule checks only, not acoustic quality.',
+    segment_summary: '{passed}/{total} segments passed',
   },
 
   // HarnessDashboard 页面 HarnessDashboard Page

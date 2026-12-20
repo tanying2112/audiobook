@@ -1742,6 +1742,17 @@ class SynthesizePipeline:
             # Save quality report
             report_path = self.output_dir / "quality_report.json"
             save_quality_report(quality_report, report_path)
+            try:
+                from ..storage import reports_dir
+
+                project_reports = reports_dir(int(project_id), ensure=True)
+                report_index = int(chapter_index)
+                chapter_report_path = project_reports / f"quality_report_ch_{report_index:03d}.json"
+                save_quality_report(quality_report, chapter_report_path)
+            except (TypeError, ValueError):
+                logger.debug("Non-numeric project id %r; skipping API quality-report copy", project_id)
+            except Exception as exc:  # report mirroring must not fail synthesis completion
+                logger.warning("Could not mirror chapter quality report: %s", exc)
 
             # Record quality check telemetry
             for result in quality_report.segment_results:

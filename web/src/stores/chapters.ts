@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { Chapter, Paragraph, AudioSegment, QualityResult } from '../types'
+import type { Chapter, Paragraph, AudioSegment, QualityResult, QualityReport } from '../types'
 import * as api from '../api'
 
 export const useChapterStore = defineStore('chapters', () => {
@@ -9,6 +9,7 @@ export const useChapterStore = defineStore('chapters', () => {
   const paragraphs = ref<Paragraph[]>([])
   const audioSegments = ref<Map<number, AudioSegment[]>>(new Map())
   const qualityResults = ref<Map<number, QualityResult[]>>(new Map())
+  const chapterQualityReports = ref<Map<number, QualityReport | null>>(new Map())
   const loading = ref(false)
 
   async function loadChapters(projectId: number) {
@@ -69,9 +70,18 @@ export const useChapterStore = defineStore('chapters', () => {
     }
   }
 
+  async function loadChapterQualityReport(projectId: number, chapterIndex: number) {
+    try {
+      const report = await api.fetchChapterQualityReport(projectId, chapterIndex)
+      chapterQualityReports.value.set(chapterIndex, report)
+    } catch {
+      chapterQualityReports.value.set(chapterIndex, null)
+    }
+  }
+
   return {
-    chapters, currentChapter, paragraphs, audioSegments, qualityResults, loading,
+    chapters, currentChapter, paragraphs, audioSegments, qualityResults, chapterQualityReports, loading,
     loadChapters, loadChapter, loadParagraphs, updateParagraphText,
-    loadAudioSegments, loadQuality,
+    loadAudioSegments, loadQuality, loadChapterQualityReport,
   }
 })

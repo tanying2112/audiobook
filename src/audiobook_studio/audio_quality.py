@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -56,7 +57,11 @@ def _suite_config_from_hardware_profile() -> Dict[str, Any]:
         from .config.hardware_profile import get_hardware_profile
 
         qc = get_hardware_profile().quality_check
-        return {"quality_check": qc.model_dump()}
+        settings = qc.model_dump()
+        if os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").lower() in ("1", "true", "yes"):
+            for key in ("dnsmos_enabled", "utmos_enabled", "asr_enabled", "speaker_similarity_enabled"):
+                settings[key] = False
+        return {"quality_check": settings}
     except Exception as e:  # pragma: no cover - defensive
         logger.warning(
             "hardware profile unavailable for quality suite (%s); heavy metrics disabled", e
@@ -136,6 +141,8 @@ class QualityReport:
     # chapter_voice_cosine_means: {speaker_canonical_name: mean_cosine} 每角色均值, 空 dict=无
     # drift_alerts: 本章 VoiceAnchor 记录的漂移告警列表 (over-threshold 角色段).
     # breach_reason: 若 overall_passed=False 时简述首条越界原因 (供 UI 高亮), None=通过.
+    mock_mode: bool = False  # True=音频来自模拟/测试，不能当真实声学质量验收
+    metrics_status: str = "not_run"  # all-ran / skipped:<reason> / rules-only / mock-mode
     voice_cosine_mean: Optional[float] = None
     chapter_voice_cosine_means: Dict[str, float] = None
     drift_alerts: List[Dict[str, Any]] = None
@@ -157,6 +164,8 @@ class QualityReport:
             "segment_results": [r.to_dict() for r in self.segment_results],
             "overall_passed": self.overall_passed,
             "generated_at": self.generated_at,
+            "mock_mode": self.mock_mode,
+            "metrics_status": self.metrics_status,
             "voice_cosine_mean": self.voice_cosine_mean,
             "chapter_voice_cosine_means": self.chapter_voice_cosine_means,
             "drift_alerts": self.drift_alerts,
@@ -346,6 +355,18 @@ async def _run_hard_metrics_async(
     runs QualityCheckSuite.check_all in a worker thread (it loads ONNX/torch
     models synchronously) so this stays non-blocking under the async loop.
     """
+    # 本机规则-only 显式覆盖,必须在导入 quality/torch 链之前短路,避免进程崩溃。
+    rules_only = os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").strip().lower() in ("1", "true", "yes")
+    if rules_only:
+        return {
+            "mos": None,
+            "utmos": None,
+            "wer": None,
+            "voice_cosine": None,
+            "issues": [],
+            "status": "skipped:rules-only",
+        }
+
     # delayed import: allows systems without onnxruntime to import audio_quality
     # without paying for the quality package import chain at module load.
     try:
@@ -354,6 +375,7 @@ async def _run_hard_metrics_async(
         logger.debug("quality package unavailable — hard metrics skipped")
         return {
             "mos": None,
+            "utmos": None,
             "wer": None,
             "voice_cosine": None,
             "issues": [],
@@ -679,7 +701,8 @@ async def check_all_segments(
     # P2.13 §36: suite 跨段复用, _reference_embeddings 缓存不随新建实例丢失。
     # 复用前需 quality 包可 import; 不可用时 speaker_sim 路径降级 (suite=None, 仍跑规则+dnsmos/wer)。
     shared_suite: Any = None
-    if speaker_map:
+    rules_only = os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").strip().lower() in ("1", "true", "yes")
+    if speaker_map and not rules_only:
         try:
             from .quality import QualityCheckSuite
 
@@ -784,6 +807,24 @@ async def check_all_segments(
         segment_results=segment_results,
         overall_passed=(failed == 0),
         generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        mock_mode=(
+            os.environ.get("MOCK_TTS", "false").strip().lower() in ("1", "true", "yes")
+            or os.environ.get("AUDIO_QUALITY_MOCK_MODE", "false").strip().lower() in ("1", "true", "yes")
+        ),
+    )
+    statuses = {segment.metrics_status for segment in segment_results if segment.metrics_status}
+    report.metrics_status = (
+        "mock-mode"
+        if report.mock_mode
+        else "rules-only"
+        if rules_only
+        else "not_run"
+        if not statuses
+        else "rules-only"
+        if not any(status == "all-ran" for status in statuses)
+        else "all-ran"
+        if all(status == "all-ran" for status in statuses)
+        else "partial"
     )
 
     # ── P2.13: 聚合声纹漂移观测到 QualityReport (全章视角) ─────────────────────
@@ -922,6 +963,12 @@ def load_quality_report(report_path: Path) -> Optional[QualityReport]:
             segment_results=segment_results,
             overall_passed=data["overall_passed"],
             generated_at=data["generated_at"],
+            mock_mode=bool(data.get("mock_mode", False)),
+            metrics_status=data.get("metrics_status", "not_run"),
+            voice_cosine_mean=data.get("voice_cosine_mean"),
+            chapter_voice_cosine_means=data.get("chapter_voice_cosine_means", {}),
+            drift_alerts=data.get("drift_alerts", []),
+            breach_reason=data.get("breach_reason"),
         )
     except Exception as e:
         logger.error(f"Failed to load quality report {report_path}: {e}")

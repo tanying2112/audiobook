@@ -608,7 +608,7 @@ macOS/Windows: 下载 Docker Desktop
 ### Q2: 运行时报错 "No module named 'kokoro_onnx'"
 **A**: 需下载模型文件：
 ```bash
-python scripts/download_kokoro_model.py
+.venv/bin/python scripts/download_kokoro_model.py
 ```
 或运行演示脚本时加 `--skip-model-download` 跳过（需手动放置模型到 `models/` 目录）。
 

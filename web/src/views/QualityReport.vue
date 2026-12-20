@@ -8,6 +8,20 @@
       <h1>{{ t('quality_report.title') }}</h1>
     </header>
 
+    <section v-if="hasMockReport || hasRulesOnlyReport" class="report-quality-note" aria-live="polite">
+      <span v-if="hasMockReport" class="quality-mode-badge mock-mode-badge">
+        <Icon icon="mdi:flask-outline" width="16" height="16" />
+        {{ t('quality_report.mock_mode') }}
+      </span>
+      <span v-else class="quality-mode-badge rules-only-badge">
+        <Icon icon="mdi:check-decagram-outline" width="16" height="16" />
+        {{ t('quality_report.rules_only') }}
+      </span>
+      <span v-if="hasRulesOnlyReport && !hasMockReport" class="quality-mode-caption">
+        {{ t('quality_report.rules_only_note') }}
+      </span>
+    </section>
+
     <!-- Summary Cards using stat-value -->
     <section class="summary-grid section">
       <div class="card summary-card summary-card-primary">
@@ -74,12 +88,23 @@
               height="20"
               aria-hidden="true"
             />
-            <span class="quality-row-title font-medium">
-              {{ ch.title || t('chapter_timeline.chapter_fallback', { id: ch.chapter_number || ch.id }) }}
-            </span>
+            <div class="quality-row-labels">
+              <span class="quality-row-title font-medium">
+                {{ ch.title || t('chapter_timeline.chapter_fallback', { id: ch.chapter_number || ch.id }) }}
+              </span>
+              <span v-if="reportFor(ch)" class="quality-detail text-muted">
+                {{ t('quality_report.segment_summary', {
+                  passed: reportFor(ch)!.passed_segments,
+                  total: reportFor(ch)!.total_segments,
+                }) }}
+              </span>
+            </div>
           </div>
           <div class="quality-row-actions">
-            <span class="status-badge" :class="badgeClass(ch.status || 'pending')">
+            <span v-if="reportFor(ch)" class="status-badge" :class="reportFor(ch)!.overall_passed ? 'status-badge-success' : 'status-badge-danger'">
+              {{ reportFor(ch)!.overall_passed ? t('quality_report.passed') : t('quality_report.failed') }}
+            </span>
+            <span v-else class="status-badge" :class="badgeClass(ch.status || 'pending')">
               {{ formatStatus(ch.status || 'pending') }}
             </span>
             <button
@@ -110,20 +135,42 @@ const { t } = useI18n()
 
 const projectId = Number(route.params.projectId)
 const filterStatus = ref<string>('all')
+const report = ref<import('../types').QualityReport | null>(null)
 
 onMounted(async () => {
   await store.loadChapters(projectId)
+  await Promise.all(store.chapters.map((ch) =>
+    store.loadChapterQualityReport(projectId, ch.index ?? Math.max(0, (ch.chapter_number ?? 1) - 1)),
+  ))
+  const reports = [...store.chapterQualityReports.values()].filter((item) => item !== null)
+  report.value = reports.find((item) => item!.mock_mode) ?? reports[0] ?? null
 })
+
+function reportFor(ch: { index?: number; chapter_number?: number }) {
+  return store.chapterQualityReports.get(ch.index ?? Math.max(0, (ch.chapter_number ?? 1) - 1)) ?? null
+}
+
+const hasMockReport = computed(() =>
+  [...store.chapterQualityReports.values()].some((item) => item?.mock_mode),
+)
+const hasRulesOnlyReport = computed(() =>
+  [...store.chapterQualityReports.values()].some((item) => item?.metrics_status === 'rules-only'),
+)
 
 const filteredChapters = computed(() => {
   if (filterStatus.value === 'all') return store.chapters
-  return store.chapters.filter((ch) => (ch.status || 'pending') === filterStatus.value)
+  return store.chapters.filter((ch) => {
+    const quality = reportFor(ch)
+    if (filterStatus.value === 'completed') return quality?.overall_passed ?? ch.status === 'completed'
+    if (filterStatus.value === 'error') return quality ? !quality.overall_passed : ch.status === 'error'
+    return !quality && (ch.status || 'pending') === filterStatus.value
+  })
 })
 
 const stats = computed(() => {
   const total = store.chapters.length
-  const completed = store.chapters.filter((ch) => ch.status === 'completed').length
-  const error = store.chapters.filter((ch) => ch.status === 'error').length
+  const completed = store.chapters.filter((ch) => reportFor(ch)?.overall_passed ?? ch.status === 'completed').length
+  const error = store.chapters.filter((ch) => reportFor(ch) ? !reportFor(ch)!.overall_passed : ch.status === 'error').length
   const pending = total - completed - error
   const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0
   return { total, completed, error, pending, completionRate }
@@ -160,6 +207,44 @@ function formatStatus(status: string): string {
 .quality-report {
   max-width: 960px;
 }
+
+/* Quality mode disclosures */
+.report-quality-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 0 0 16px;
+}
+.quality-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: var(--radius-full);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.mock-mode-badge {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+.rules-only-badge {
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.quality-mode-caption {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+.quality-breach { color: var(--color-danger); }
+.quality-row-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.quality-detail { font-size: 0.78rem; }
 
 /* Summary grid */
 .summary-grid {
