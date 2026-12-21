@@ -9,7 +9,12 @@ import os
 
 import pytest
 
-from audiobook_studio.pipeline.main_content import extract_main_content, split_blocks
+from audiobook_studio.pipeline.main_content import (
+    extract_main_content,
+    join_hard_wrapped_lines,
+    remove_textbook_boilerplate,
+    split_blocks,
+)
 
 FRONT = """Football Forever
 
@@ -80,6 +85,25 @@ SAMPLE = (
     + "\n\n"
     + BACK
 )
+
+
+class TestTextbookPreprocessing:
+    def test_patterns_remove_non_body_modes_but_keep_prose(self):
+        raw = "图 3-2 心脏结构\n\n本章数字资源\n\n医学文本保留。\n\n续表\n\n教材广告：扫码获取资源"
+        cleaned = remove_textbook_boilerplate(raw)
+        assert "图 3-2" not in cleaned
+        assert "本章数字资源" not in cleaned
+        assert "续表" not in cleaned
+        assert "教材广告" not in cleaned
+        assert "医学文本保留。" in cleaned
+
+    def test_hard_wrap_and_cjk_space_cleanup_preserve_latin_units(self):
+        raw = "这是一个很长的中文段\n落，含有 10 mg 剂量和 WHO 定义。\n\n下一段。"
+        cleaned, merges = join_hard_wrapped_lines(raw)
+        assert merges == 1
+        assert "中文段落" in cleaned
+        assert "10 mg" in cleaned
+        assert "WHO 定义" in cleaned
 
 
 class TestHeuristicTrimming:

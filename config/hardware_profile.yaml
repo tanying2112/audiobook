@@ -170,6 +170,9 @@ profiles:
         models:
           - "qwen2.5:14b"
           - "llama3.1:8b"
+      # 单书低并发：云端免费额度稳定优先于吞吐；章节间由 checkpoint 串行续跑。
+      max_concurrency: 1
+      request_timeout_seconds: 120
       quota_registry:
         enabled: true
         config_path: "config/llm_providers.yaml"

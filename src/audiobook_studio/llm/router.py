@@ -56,6 +56,21 @@ if TYPE_CHECKING:
 from .utils import LLMParseError
 
 
+def _bounded_llm_call(func):
+    """Serialize LLM calls according to the active hardware profile."""
+    from functools import wraps
+
+    @wraps(func)
+    def wrapper(self, *args, **kwargs):
+        gate = getattr(self, "_request_gate", None)
+        if gate is None:
+            return func(self, *args, **kwargs)
+        with gate:
+            return func(self, *args, **kwargs)
+
+    return wrapper
+
+
 def _lazy_trace_function(stage: str):
     """Lazy-loading decorator for trace_function to avoid import-time errors."""
 
@@ -360,6 +375,15 @@ class LLMRouter:
         self.mock_mode = mock_mode
         self.clients = {}
         self.rate_limiters = {}
+        # Per-router gate for cloud-hybrid free-tier stability. The hardware
+        # profile can raise this deliberately; default remains single-flight.
+        llm_config = hardware_profile.llm if hardware_profile is not None else None
+        configured_concurrency = getattr(llm_config, "max_concurrency", 1)
+        try:
+            self.max_concurrency = max(1, int(os.getenv("LLM_MAX_CONCURRENCY", configured_concurrency)))
+        except (TypeError, ValueError):
+            self.max_concurrency = 1
+        self._request_gate = threading.BoundedSemaphore(self.max_concurrency)
 
         # Dependency injection: use provided instances or fall back to container
         container = get_app_container()
@@ -818,6 +842,7 @@ class LLMRouter:
                 s.update(metadata={"fallback_used": result is not None})
             return result
 
+    @_bounded_llm_call
     @_lazy_trace_function(stage="llm")
     def call(
         self,

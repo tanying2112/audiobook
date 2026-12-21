@@ -165,6 +165,24 @@ def _is_textbook_boilerplate(text: str) -> bool:
 # Sentence-ending punctuation for Chinese and English
 _SENT_END_RE = re.compile(r"[。！？.!?]\s*$")
 
+# CJK chars (han + CJK punctuation + fullwidth forms + curly quotes)
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e\u2018\u2019\u201c\u201d]")
+
+
+def _strip_cjk_inner_spaces(text: str) -> str:
+    """Remove spaces between two CJK characters.
+
+    PDF extraction leaves stray spaces inside Chinese sentences ("三个阶 段"),
+    and hard-wrapped line joining used to insert one. TTS engines pause on
+    these, so they must not survive into synthesis. Spaces adjacent to
+    Latin/digits are preserved ("WHO 定义" stays).
+    """
+    return re.sub(
+        rf"(?<={_CJK_CHAR_RE.pattern})[^\S\r\n]+(?={_CJK_CHAR_RE.pattern})",
+        "",
+        text,
+    )
+
 
 def join_hard_wrapped_lines(text: str) -> tuple[str, int]:
     """Join hard-wrapped lines in extracted text.
@@ -223,7 +241,11 @@ def join_hard_wrapped_lines(text: str) -> tuple[str, int]:
                 continue
 
             if current_line:
-                current_line += " " + stripped
+                if _CJK_CHAR_RE.fullmatch(current_line[-1]) and _CJK_CHAR_RE.fullmatch(stripped[0]):
+                    # Two CJK characters meet across a hard line break: no space
+                    current_line += stripped
+                else:
+                    current_line += " " + stripped
             else:
                 current_line = stripped
 
@@ -241,7 +263,11 @@ def join_hard_wrapped_lines(text: str) -> tuple[str, int]:
         total_merges += para_merges
         processed_paragraphs.append("\n".join(joined_lines))
 
-    return "\n\n".join(processed_paragraphs), total_merges
+    # PDF/OCR often inserts a space inside CJK prose. Remove only whitespace
+    # whose two immediate neighbours are CJK characters; spaces around Latin,
+    # digits and units remain untouched.
+    normalized = _strip_cjk_inner_spaces("\n\n".join(processed_paragraphs))
+    return normalized, total_merges
 
 # Textbook boilerplate patterns to remove inline (fallback defaults if config not loaded)
 _TEXTBOOK_INLINE_PATTERNS = [
@@ -272,9 +298,11 @@ def _get_inline_patterns() -> List[Tuple[str, bool]]:
         is_regex = item.get("is_regex", False)
         if pattern:
             patterns.append((pattern, is_regex))
-    # If config is empty or missing, use defaults with is_regex flags
-    if not patterns:
-        patterns = [(p, True) for p in _TEXTBOOK_INLINE_PATTERNS]
+    # Config extends, rather than replaces, the conservative built-in rules.
+    # This keeps existing English reader cleanup active when textbook YAML is
+    # present, while allowing Chinese medical patterns to be maintained there.
+    configured = {pattern for pattern, _ in patterns}
+    patterns.extend((p, True) for p in _TEXTBOOK_INLINE_PATTERNS if p not in configured)
     return patterns
 
 
