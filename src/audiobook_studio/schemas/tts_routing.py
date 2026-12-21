@@ -94,6 +94,11 @@ class TtsRoutingInput(BaseModel):
     # voice/engine，优先于角色绑定与能力路由 (NULL=自动决策)
     manual_voice_id: Optional[str] = Field(default=None, description="人工覆盖音色 ID (终审门)")
     manual_engine: Optional[EngineChoice] = Field(default=None, description="人工覆盖引擎 (终审门)")
+    # Auto-run controlled production profile; distinct from LLM provider.
+    forced_engine: Optional[EngineChoice] = Field(default=None, description="入口显式指定的 TTS 引擎")
+    forced_rate: Optional[float] = Field(default=None, gt=0.1, le=3.0, description="入口指定的精确 TTS 速率")
+    voice_preference: Optional[str] = Field(default=None, description="声音性别偏好")
+    speech_rate_preference: Optional[str] = Field(default=None, description="语速档位偏好")
     # 目标语言 (ISO 639-1/BCP-47, 来自 BookAnalysisOutput.book_meta.language,
     # 由 build_routing_input 从 chapter.analyzed_json 注入)。引擎能力路由的语言键;
     # None → 回退 zh-CN (历史默认)。
@@ -104,7 +109,9 @@ class TtsRoutingInput(BaseModel):
     # 从 chapter.analyzed_json 注入)。A = 分级读物/学习者级别 → 段落级语速按
     # DIFFICULTY_RATE_SCALE 放慢 (Oxford Bookworms L1 实测 115 wpm_p vs 系统 200
     # wpm_p; BookMeta.difficulty 一直在数据里但从未传导到合成参数)。None → 不缩放。
-    difficulty: Optional[str] = Field(default=None, description="书籍难度等级 A/B/C/D (来自 BookMeta.difficulty; A=分级读物→语速缩放)")
+    difficulty: Optional[str] = Field(
+        default=None, description="书籍难度等级 A/B/C/D (来自 BookMeta.difficulty; A=分级读物→语速缩放)"
+    )
     contract_version: int = Field(default=1, description="契约版本号，用于追踪 schema 变更")
 
 

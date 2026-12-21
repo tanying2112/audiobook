@@ -17,15 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import numpy as np
 
 from ..utils.pitch_shift import shift_semitones_array
-
-from .engine import (
-    BaseTTSEngine,
-    SynthesisResult,
-    TTSTaskPayload,
-    TTSTaskResult,
-    TTSTaskStatus,
-    VoiceInfo,
-)
+from .engine import BaseTTSEngine, SynthesisResult, TTSTaskPayload, TTSTaskResult, TTSTaskStatus, VoiceInfo
 
 logger = logging.getLogger(__name__)
 
@@ -188,9 +180,7 @@ KOKORO_BLEND_VOICES: Dict[str, Dict[str, str]] = {
 }
 
 
-_BLEND_VOICE_RE = re.compile(
-    r"^[A-Za-z0-9_]+(\*[0-9.]+)?(\+[A-Za-z0-9_]+(\*[0-9.]+)?)*$"
-)
+_BLEND_VOICE_RE = re.compile(r"^[A-Za-z0-9_]+(\*[0-9.]+)?(\+[A-Za-z0-9_]+(\*[0-9.]+)?)*$")
 
 
 def parse_blend_voice(voice_id: str) -> Optional[List[Tuple[str, float]]]:
@@ -408,7 +398,10 @@ class KokoroBackend(BaseTTSEngine):
                 emotion = prosody.get("emotion", "neutral")
                 if emotion in emotion_prosody_map:
                     ep = emotion_prosody_map[emotion]
-                    speed = ep["speed"]
+                    # An explicit rate is an absolute production setting (e.g. 1.25x);
+                    # emotion may adjust timbre/volume but must not silently replace speed.
+                    if not prosody or prosody.get("rate") is None:
+                        speed = ep["speed"]
                     # Volume adjustment applied post-synthesis
                     prosody["volume"] = prosody.get("volume", 0) + ep["volume_db"]
 
@@ -474,9 +467,7 @@ class KokoroBackend(BaseTTSEngine):
             # error the un-shifted audio is kept (module-level one-time warn).
             pitch_st = float(prosody.get("pitch", 0.0) or 0.0) if prosody else 0.0
             if abs(pitch_st) >= 0.001:
-                audio = shift_semitones_array(
-                    np.asarray(audio, dtype=np.float32), sample_rate, pitch_st
-                )
+                audio = shift_semitones_array(np.asarray(audio, dtype=np.float32), sample_rate, pitch_st)
 
             # Save as WAV then convert to MP3
             import soundfile as sf

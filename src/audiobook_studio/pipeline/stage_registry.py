@@ -323,6 +323,7 @@ class ExtractStage(StageHandler):
 
         # Create Paragraph records from extracted text (split by double newlines)
         import logging
+
         logger = logging.getLogger(__name__)
         rt = result.raw_text or ""
         logger.info(f"[DEBUG ExtractStage.apersist] raw_text length: {len(rt)}, first 100: {rt[:100]!r}")
@@ -666,12 +667,10 @@ class AudioDirectorStage(StageHandler):
 
         if not (paragraph_text or "").strip():
             # 空段落: 无可导演内容, 诚实返回空建议 (不阻断)
-            return AudioDirectorOutput(
-                sentence_overrides=[], rationale="空段落", confidence=0.0
-            )
+            return AudioDirectorOutput(sentence_overrides=[], rationale="空段落", confidence=0.0)
 
         # 与合成侧同源切句, 保证 idx 对齐 (SynthesizeStage 消费同一切分)
-        from .synthesize import _split_sentences, _find_voice_binding, list_engine_voices
+        from .synthesize import _find_voice_binding, _split_sentences, list_engine_voices
 
         sentences = _split_sentences(paragraph_text)
 
@@ -698,9 +697,7 @@ class AudioDirectorStage(StageHandler):
             from ..schemas.book import CharacterVoiceBinding
 
             cvm = [CharacterVoiceBinding(**c) for c in cvm_raw if isinstance(c, dict)]
-            binding = _find_voice_binding(
-                cvm, (para.speaker_canonical_name if para else "_narrator_") or "_narrator_"
-            )
+            binding = _find_voice_binding(cvm, (para.speaker_canonical_name if para else "_narrator_") or "_narrator_")
             paragraph_voice_id = binding.suggested_voice_id if binding else None
         available_voices = list_engine_voices(language, "kokoro")
 
@@ -1057,6 +1054,9 @@ class SynthesizeStage(StageHandler):
             kwargs.get("project_id"),
             voice_preference=kwargs.get("voice_preference"),
             speech_rate_preference=kwargs.get("speech_rate_preference"),
+            tts_engine=kwargs.get("tts_engine"),
+            tts_voice_id=kwargs.get("tts_voice_id"),
+            tts_rate=kwargs.get("tts_rate"),
         )
         if input_data is None:
             logger.info(
@@ -1066,7 +1066,33 @@ class SynthesizeStage(StageHandler):
             )
             return []
 
-        pipeline = SynthesizePipeline()
+        output_dir = kwargs.get("tts_output_dir")
+        if output_dir:
+            from pathlib import Path
+
+            output_path = Path(output_dir).expanduser().resolve()
+            marker = output_path / ".audiobook-auto-run-owner"
+            if output_path.exists():
+                if not output_path.is_dir() or not marker.is_file():
+                    raise FileExistsError(f"Refusing to reuse unowned TTS output directory: {output_path}")
+                if marker.read_text(encoding="utf-8").strip() != str(kwargs.get("project_id")):
+                    raise FileExistsError(f"TTS output directory belongs to another project: {output_path}")
+            else:
+                output_path.mkdir(parents=True, exist_ok=False)
+                marker.write_text(str(kwargs.get("project_id")), encoding="utf-8")
+        else:
+            output_path = None
+        pipeline = SynthesizePipeline(output_dir=str(output_path) if output_path else "./output")
+        if input_data.forced_engine:
+            from ..tts.port_factory import create_engine
+
+            pipeline._port = create_engine(
+                input_data.forced_engine,
+                output_dir=str(output_path or "./output"),
+                max_concurrent=1,
+            )
+            if hasattr(pipeline, "_pending_port"):
+                pipeline._pending_port = None
         result = pipeline.run([input_data])
         # 兼容同步/异步两种 run() 实现（及测试替身）：协程则等待，否则原样返回
         if asyncio.iscoroutine(result):
@@ -1164,21 +1190,21 @@ class QualityStage(StageHandler):
         # Average English: ~130 words/min, Chinese: ~200 chars/min
         # Adjust for speech_rate (1.0 = normal)
         text_for_duration = (
-            (para.edited_text if para and para.edited_text is not None else (para.text if para else "")) or ""
-        )
-        speech_rate = (para.speech_rate if para and para.speech_rate is not None else 1.0)
+            para.edited_text if para and para.edited_text is not None else (para.text if para else "")
+        ) or ""
+        speech_rate = para.speech_rate if para and para.speech_rate is not None else 1.0
         if text_for_duration:
             # Heuristic: ~5 chars/word for English, 1 char/word for Chinese
-            word_count = len(text_for_duration) / 5 if any(
-                '一' <= c <= '鿿' for c in text_for_duration[:50]
-            ) else len(text_for_duration.split())
+            word_count = (
+                len(text_for_duration) / 5
+                if any("一" <= c <= "鿿" for c in text_for_duration[:50])
+                else len(text_for_duration.split())
+            )
             # Base rate: 130 wpm for English, 200 cpm for Chinese ≈ 2.2 wps / 3.3 cps
-            chars_per_second = 13 if any(
-                '一' <= c <= '鿿' for c in text_for_duration[:50]
-            ) else 2.2
+            chars_per_second = 13 if any("一" <= c <= "鿿" for c in text_for_duration[:50]) else 2.2
             estimated_seconds = (len(text_for_duration) / chars_per_second) / speech_rate
             # Add pauses: ~300ms before + 500ms after + ~150ms per comma/period
-            pause_ms = 800 + text_for_duration.count(',') * 150 + text_for_duration.count('.') * 150
+            pause_ms = 800 + text_for_duration.count(",") * 150 + text_for_duration.count(".") * 150
             estimated_duration_ms = int((estimated_seconds * 1000) + pause_ms)
             # Clamp to reasonable bounds
             estimated_duration_ms = max(500, min(estimated_duration_ms, 60000))

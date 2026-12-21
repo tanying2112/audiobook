@@ -328,6 +328,37 @@ class TestRunSingleStage:
         cp.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_synthesize_passes_explicit_kokoro_profile(self):
+        para = make_paragraph(pid=1, chapter_id=10, index=1, text="测试文本")
+        chapter_row = make_chapter(1)
+        db = make_db(
+            [
+                make_result(scalar=make_project()),
+                make_result(items=[para]),
+                make_result(scalar=chapter_row),
+            ]
+        )
+        with (
+            patch(f"{MODULE}.create_async_session", return_value=db),
+            patch(f"{MODULE}.CheckpointManager") as cm,
+            patch(f"{MODULE}.emit_pipeline_event", new_callable=AsyncMock),
+            patch(f"{MODULE}.run_stage", new_callable=AsyncMock) as rs,
+        ):
+            cm.return_value.is_stage_done.return_value = False
+            cfg = AutoRunConfig(
+                tts_engine="kokoro",
+                tts_voice_id="zf_xiaoxiao",
+                tts_rate=1.25,
+                tts_output_dir="/tmp/book-audio-new",
+            )
+            await _run_single_stage(1, "synthesize", cfg)
+        kwargs = rs.await_args.kwargs
+        assert kwargs["tts_engine"] == "kokoro"
+        assert kwargs["tts_voice_id"] == "zf_xiaoxiao"
+        assert kwargs["tts_rate"] == 1.25
+        assert kwargs["tts_output_dir"] == "/tmp/book-audio-new"
+
+    @pytest.mark.asyncio
     async def test_paragraph_stage_no_paragraphs(self):
         db = make_db(
             [

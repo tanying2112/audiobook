@@ -135,6 +135,7 @@ class KokoroPort(RemoteTTSPort):
                             "engine": result.engine,
                             "voice_id": result.voice_id,
                             "text_hash": result.text_hash,
+                            "metadata": result.metadata,
                         }
                     )
 
@@ -181,6 +182,7 @@ class KokoroPort(RemoteTTSPort):
                 error_message=task.get("error_message"),
                 started_at=task.get("started_at"),
                 completed_at=task.get("completed_at"),
+                metadata=task.get("metadata"),
             )
 
     async def cancel(self, task_id: str) -> bool:

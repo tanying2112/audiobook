@@ -62,10 +62,9 @@ _ABBREV_LOOKBEHIND = (
     "(?<!\\bJr)(?<!\\bSr)(?<!\\bvs)(?<!\\betc)(?<!\\bInc)(?<!\\bLtd)(?<!\\bNo)"
 )
 _SENT_END_RE = re.compile(
-    _ABBREV_LOOKBEHIND
-    + r"[.!?]+[\"'\)\]”’」』]*"       # 英文句末 + 收尾引号/括号
-    r"(?=\s|$)"                            # 其后须为空白或结尾
-    r"|[。！？；][\"'\)\]”’」』]*"   # 中文句末 + 收尾引号/括号
+    _ABBREV_LOOKBEHIND + r"[.!?]+[\"'\)\]”’」』]*"  # 英文句末 + 收尾引号/括号
+    r"(?=\s|$)"  # 其后须为空白或结尾
+    r"|[。！？；][\"'\)\]”’」』]*"  # 中文句末 + 收尾引号/括号
 )
 
 # v6 音色混合语法正则：^voiceA*weightA+voiceB*weightB+... (weight 可选，缺省 1.0)
@@ -130,17 +129,17 @@ def _is_blend_voice_id(voice_id: str) -> bool:
 SENTENCE_GAP_DEFAULT_MS = 220
 
 # zh 韵律分级停顿 (Batch 2.3): 句尾标点类别决定句间默认停顿。
-ZH_SENTENCE_END_PAUSE_MS = 500   # 。！？ 完整句末
-ZH_SEMICOLON_PAUSE_MS = 300      # ； 半句停顿
+ZH_SENTENCE_END_PAUSE_MS = 500  # 。！？ 完整句末
+ZH_SEMICOLON_PAUSE_MS = 300  # ； 半句停顿
 
 # Batch 3.2: LLM 音频导演的停顿类别 → 默认毫秒 (audio_director sentence_overrides
 # 的 pause_category 语义档; 显式 pause_after_ms 仍优先于类别)
 # 2026-10-14: dramatic 900→600ms (实证: 900ms 中位 1.06s vs 原声 0.70s 偏戏剧化;
 # 600ms 中位 0.87s 更接近原声, WER 19.57% vs 23.12%, UTMOS 持平)
 PAUSE_CATEGORY_DEFAULTS_MS = {
-    "clause": 300,      # 从句边界 — 换气
-    "comma": 150,       # 逗号级微顿 — 语流不断
-    "dramatic": 600,    # 戏剧性停顿 — 悬念/情绪爆发前
+    "clause": 300,  # 从句边界 — 换气
+    "comma": 150,  # 逗号级微顿 — 语流不断
+    "dramatic": 600,  # 戏剧性停顿 — 悬念/情绪爆发前
     "paragraph": 1200,  # 段落收束 — 场景切换
 }
 
@@ -268,9 +267,7 @@ def _override_pause_ms(override: dict[str, Any], default_ms: int) -> int:
     return int(default_ms)
 
 
-def compute_declared_pause_ms(
-    text: str, sentence_overrides: Optional[list[dict[str, Any]]] = None
-) -> int:
+def compute_declared_pause_ms(text: str, sentence_overrides: Optional[list[dict[str, Any]]] = None) -> int:
     """Gap C fix: 计算本段「声明停顿预算」总毫秒 (质检门静音扣除项).
 
     与 _synthesize_paragraph_with_overrides 的插入逻辑同源:
@@ -346,8 +343,12 @@ _KOKORO_TO_EDGE: Dict[str, str] = {v: k for k, v in _EDGE_TO_KOKORO.items()}
 
 
 def _normalize_voice_id(
-    voice_id: str, engine_choice: str, *, strict: bool = False, lang: Optional[str] = None,
-    voice_preference: Optional[str] = None
+    voice_id: str,
+    engine_choice: str,
+    *,
+    strict: bool = False,
+    lang: Optional[str] = None,
+    voice_preference: Optional[str] = None,
 ) -> str:
     """Pick a voice_id understood by the chosen TTS engine.
 
@@ -674,7 +675,7 @@ class SynthesizePipeline:
             text_hash=metadata.get("text_hash", text_hash),
         )
 
-    def _persist_segment_metadata(self, segment: AudioSegment) -> None:
+    def _persist_segment_metadata(self, segment: AudioSegment, rate: float = 1.0) -> None:
         """Persist segment metadata so future pipeline instances can skip regeneration."""
         metadata_path = self._metadata_path(segment.segment_id)
         try:
@@ -686,6 +687,7 @@ class SynthesizePipeline:
                         "duration_ms": segment.duration_ms,
                         "engine": segment.engine,
                         "voice_id": segment.voice_id,
+                        "rate": float(rate),
                         "text_hash": segment.text_hash,
                     },
                     ensure_ascii=False,
@@ -1123,8 +1125,12 @@ class SynthesizePipeline:
             return prosody
         merged = dict(prosody)
         merged["volume"] = float(prosody.get("volume") or 0.0) + calib
-        logger.debug("P2a calib applied: voice=%s volume %+.1f → %+.1f dB",
-                     voice_id, float(prosody.get("volume") or 0.0), merged["volume"])
+        logger.debug(
+            "P2a calib applied: voice=%s volume %+.1f → %+.1f dB",
+            voice_id,
+            float(prosody.get("volume") or 0.0),
+            merged["volume"],
+        )
         return merged
 
     # ── v6 逐句三轴导演: sentence-level synthesis path ─────────────────────
@@ -1172,9 +1178,7 @@ class SynthesizePipeline:
             # #10: 回落分支也须做字典应用 (按段落音色), 否则纯图片/极短段丢注音。
             fallback_text = text
             if pronunciation_registry:
-                fallback_text = apply_pronunciation_dict(
-                    text, pronunciation_registry, voice_id=paragraph_voice_id
-                )
+                fallback_text = apply_pronunciation_dict(text, pronunciation_registry, voice_id=paragraph_voice_id)
             return await self._synthesize_via_port(
                 fallback_text, paragraph_voice_id, paragraph_prosody, output_path, segment_id
             )
@@ -1191,7 +1195,9 @@ class SynthesizePipeline:
         if out_of_range:
             logger.warning(
                 "Sentence overrides %s out of range (%d sentences) for %s; ignored",
-                out_of_range, len(sentences), segment_id,
+                out_of_range,
+                len(sentences),
+                segment_id,
             )
 
         import shutil
@@ -1209,23 +1215,17 @@ class SynthesizePipeline:
         try:
             for k, sent in enumerate(sentences):
                 ovr = ovr_by_idx.get(k, {})
-                voice_id, prosody = merge_sentence_prosody(
-                    paragraph_voice_id, paragraph_prosody, ovr
-                )
+                voice_id, prosody = merge_sentence_prosody(paragraph_voice_id, paragraph_prosody, ovr)
                 # Gap G fix (2026-10-12): 导演 (LLM) 的 sentence voice_id 可能是
                 # 语义角色标签 ("coach"/"lenda") 而非引擎音色 — 未知 ID 经非 strict
                 # 归一化落引擎安全默认 (已知 ID/blend 原样或跨引擎映射), 不让
                 # LLM 幻觉标签炸掉整段合成。人工编辑的已知 ID 不受影响。
                 if ovr.get("voice_id") is not None:
-                    voice_id = _normalize_voice_id(
-                        voice_id, engine_choice, strict=False, lang=language
-                    )
+                    voice_id = _normalize_voice_id(voice_id, engine_choice, strict=False, lang=language)
                 # #10: 句级 voice-aware 字典应用 — voice 归一化后按该句实际
                 # 音色选注音 (voice_variants); blend 音色未命中 variants 回落默认。
                 if pronunciation_registry:
-                    sent = apply_pronunciation_dict(
-                        sent, pronunciation_registry, voice_id=voice_id
-                    )
+                    sent = apply_pronunciation_dict(sent, pronunciation_registry, voice_id=voice_id)
                 # P2a: per-voice calibration on the effective sentence voice
                 prosody = self._apply_voice_calibration(voice_id, prosody)
 
@@ -1247,7 +1247,10 @@ class SynthesizePipeline:
                 elif int(sr) != target_sr:
                     logger.warning(
                         "Sentence %d of %s at %dHz != paragraph %dHz; resampling",
-                        k, segment_id, sr, target_sr,
+                        k,
+                        segment_id,
+                        sr,
+                        target_sr,
                     )
                     try:
                         import soxr
@@ -1276,7 +1279,9 @@ class SynthesizePipeline:
 
         logger.info(
             "Sentence-directed synthesis for %s: %d sentences → %dms",
-            segment_id, n, duration_ms,
+            segment_id,
+            n,
+            duration_ms,
         )
         return duration_ms, engine_name
 
@@ -1295,11 +1300,11 @@ class SynthesizePipeline:
             List of AudioSegment with file paths and metadata.
         """
         from ..monitoring import record_stage_performance
+        from ..storage import project_dir as storage_project_dir
 
         # P2.12: 发音字典一次性加载 (项目级覆盖全局); 注音替换无条目时原样透传 (向后兼容)。
         # 字典加载失败 → 降级 warn 且 registry 为空 → apply 等价原样透传, 主路径不崩。
         from ..tts.pronunciation_dict import apply_pronunciation_dict, load_pronunciation_dict
-        from ..storage import project_dir as storage_project_dir
 
         # Gap #11 (2026-10-13): 推导 project_dir 以加载项目级字典。
         # book_id 在 s3b/s3c 为 "football_forever" (非数字) → 回退 None 仅加载全局;
@@ -1354,16 +1359,12 @@ class SynthesizePipeline:
             # 内晚于此解析, 句级换音色的句子按段落音色选注音 (范围外, gap_report
             # 记后续项)。voice_id 未命中 variants 时 apply 内部回落默认, 主路径不崩。
             original_text = inp.text  # 保存字典前原文供 #10 句级路径用
-            inp.text = apply_pronunciation_dict(
-                inp.text, pronunciation_registry, voice_id=decision.voice_id
-            )
+            inp.text = apply_pronunciation_dict(inp.text, pronunciation_registry, voice_id=decision.voice_id)
             original_text_by_seg[decision.segment_id] = original_text
 
             # v6 逐句三轴导演：非空 sentence_overrides → 走逐句合成路径。
             # 过滤非 dict 项；idx 越界在句路径内 warn 忽略。
-            sentence_overrides = [
-                o for o in (getattr(inp, "sentence_overrides", None) or []) if isinstance(o, dict)
-            ]
+            sentence_overrides = [o for o in (getattr(inp, "sentence_overrides", None) or []) if isinstance(o, dict)]
 
             # Check if regeneration needed (text changed).
             # 逐句路径把 overrides 序列化掺入缓存键 —— override 改了 → hash 变 →
@@ -1617,7 +1618,7 @@ class SynthesizePipeline:
             )
 
             self.existing_segments[segment_id] = segment
-            self._persist_segment_metadata(segment)
+            self._persist_segment_metadata(segment, rate=float(effective_prosody.get("rate", 1.0)))
             segments.append(segment)
             segment_files.append(output_path)
             segment_ids.append(segment_id)
@@ -1667,8 +1668,7 @@ class SynthesizePipeline:
                         decision.voice_id, dict(decision.prosody_overrides or {})
                     )
                     retry_overrides = [
-                        o for o in (getattr(seg_input, "sentence_overrides", None) or [])
-                        if isinstance(o, dict)
+                        o for o in (getattr(seg_input, "sentence_overrides", None) or []) if isinstance(o, dict)
                     ]
                     # #10: 重试也需 original_text + registry → 句级 voice-aware 字典应用
                     retry_original_text = original_text_by_seg.get(seg_id, seg_input.text)
@@ -2191,14 +2191,27 @@ class SynthesizePipeline:
 
 
 _LANGUAGE_ALIASES = {
-    "english": "en", "eng": "en", "英语": "en", "英文": "en",
-    "chinese": "zh", "mandarin": "zh", "中文": "zh", "汉语": "zh", "普通话": "zh",
+    "english": "en",
+    "eng": "en",
+    "英语": "en",
+    "英文": "en",
+    "chinese": "zh",
+    "mandarin": "zh",
+    "中文": "zh",
+    "汉语": "zh",
+    "普通话": "zh",
 }
 
 # kokoro 原生音色白名单 (升级点 #2c 与 _normalize_voice_id 同源维护)
 _KOKORO_ZH_VOICES = (
-    "zf_xiaobei", "zf_xiaoni", "zf_xiaoxuan", "zf_xiaoxiao",
-    "zm_yunjian", "zm_yunxi", "zm_yunxia", "zm_yunyang",
+    "zf_xiaobei",
+    "zf_xiaoni",
+    "zf_xiaoxuan",
+    "zf_xiaoxiao",
+    "zm_yunjian",
+    "zm_yunxi",
+    "zm_yunxia",
+    "zm_yunyang",
 )
 
 
@@ -2217,10 +2230,7 @@ def list_engine_voices(language: Optional[str], engine: str = "kokoro") -> list[
     if engine == "piper":
         return ["zh_CN-huayan-medium"] if lang != "en" else ["en_US-hfc_male-medium"]
     # edge: 本表 _EDGE_TO_KOKORO 的键即 Edge ID 全集 (zh-CN-* / en-US-*)
-    return [
-        k for k, v in _EDGE_TO_KOKORO.items()
-        if k.split("-")[0].lower() == lang
-    ]
+    return [k for k, v in _EDGE_TO_KOKORO.items() if k.split("-")[0].lower() == lang]
 
 
 def _normalize_language(value: Optional[str]) -> str:
@@ -2248,9 +2258,7 @@ def _normalize_speaker_name(name: str) -> str:
     return {"旁白": "narrator", "旁白者": "narrator"}.get(v, v)
 
 
-def _find_voice_binding(
-    cvm: List[CharacterVoiceBinding], speaker: str
-) -> Optional[CharacterVoiceBinding]:
+def _find_voice_binding(cvm: List[CharacterVoiceBinding], speaker: str) -> Optional[CharacterVoiceBinding]:
     """Resolve the voice binding for a speaker (Gap B fix).
 
     匹配优先级: canonical_name 精确 > canonical_name 归一化 > aliases 归一化。
@@ -2353,7 +2361,9 @@ def make_tts_routing_decision(inp: TtsRoutingInput) -> TtsRoutingDecision:
     # the honest accept/reject at synthesis time. When no binding matched
     # (``char is None``, voice_id == "default") keep the production-safe
     # fallback. See ``_normalize_voice_id`` docstring for the contract.
-    voice_id = _normalize_voice_id(voice_id, engine_choice, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference)
+    voice_id = _normalize_voice_id(
+        voice_id, engine_choice, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference
+    )
     # P1.9 red-line #1: ``prosody_overrides`` MUST carry the emotion-derived
     # ``volume`` and the emotion tag itself, not just rate/pitch. The acoustic
     # emotion map (``config.acoustic_mapping.get_emotion_map``) already maps
@@ -2401,14 +2411,26 @@ def make_tts_routing_decision(inp: TtsRoutingInput) -> TtsRoutingDecision:
     # 接受/拒绝）；engine 直接覆盖 engine_choice 并重算 fallback。引擎
     # 单独覆盖（未同时点名 voice）时把自动决策的 voice 按新引擎重归一化
     # —— Edge↔Kokoro ID 交叉映射 —— 避免跨引擎非法 ID 流到合成。
+    if inp.forced_engine:
+        if inp.forced_engine != engine_choice and not inp.manual_voice_id:
+            voice_id = _normalize_voice_id(
+                voice_id, inp.forced_engine, strict=False, lang=lang, voice_preference=inp.voice_preference
+            )
+        engine_choice = inp.forced_engine
+        fallback_engine = "kokoro" if engine_choice == "edge" else "edge"
+        reasoning += f"; auto-run engine override → {engine_choice}"
     if inp.manual_engine:
         if inp.manual_engine != engine_choice and not inp.manual_voice_id:
-            voice_id = _normalize_voice_id(voice_id, inp.manual_engine, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference)
+            voice_id = _normalize_voice_id(
+                voice_id, inp.manual_engine, strict=(char is not None), lang=lang, voice_preference=inp.voice_preference
+            )
         engine_choice = inp.manual_engine
         fallback_engine = "kokoro" if engine_choice == "edge" else "edge"
         reasoning += f"; manual engine override → {engine_choice}"
     if inp.manual_voice_id:
-        voice_id = _normalize_voice_id(inp.manual_voice_id, engine_choice, strict=True, lang=lang, voice_preference=inp.voice_preference)
+        voice_id = _normalize_voice_id(
+            inp.manual_voice_id, engine_choice, strict=True, lang=lang, voice_preference=inp.voice_preference
+        )
         reasoning += f"; manual voice override → {voice_id}"
 
     prosody_overrides = {
@@ -2417,8 +2439,11 @@ def make_tts_routing_decision(inp: TtsRoutingInput) -> TtsRoutingDecision:
         # 合成参数 (此前分析数据里有难度但合成层一概不知, 英文分级读物按
         # 母语成人语速 ~200 wpm_p 播, 原声对照实测 115 wpm_p)。
         "rate": (
-            float(annotation.speech_rate) if annotation.speech_rate else 1.0
-        ) * DIFFICULTY_RATE_SCALE.get(inp.difficulty or "B", 1.0),
+            float(inp.forced_rate)
+            if inp.forced_rate is not None
+            else (float(annotation.speech_rate) if annotation.speech_rate else 1.0)
+            * DIFFICULTY_RATE_SCALE.get(inp.difficulty or "B", 1.0)
+        ),
         "pitch": (float(annotation.pitch_shift_semitones) if annotation.pitch_shift_semitones is not None else 0.0),
         # emotion-derived volume (dB); angry>0, whisper<0, neutral=0.
         "volume": volume_db,
@@ -2449,6 +2474,9 @@ def build_routing_input(
     project_id: Optional[int],
     voice_preference: Optional[str] = None,
     speech_rate_preference: Optional[str] = None,
+    tts_engine: Optional[str] = None,
+    tts_voice_id: Optional[str] = None,
+    tts_rate: Optional[float] = None,
 ) -> Optional[TtsRoutingInput]:
     """Build the exact ``TtsRoutingInput`` ``SynthesizeStage.run`` would build.
 
@@ -2546,10 +2574,12 @@ def build_routing_input(
         cumulative_cost_usd=0.0,
         cost_limit_per_book=20.0,
         cost_limit_per_chapter=5.0,
-        prefer_local=False,
+        prefer_local=True,
+        forced_engine=tts_engine,
+        forced_rate=tts_rate,
         # 人工终审覆盖 (Manual Review Gate)：getattr 容错 —— 测试替身/旧
         # 段落对象无此属性时不覆盖，走自动决策。
-        manual_voice_id=(getattr(para, "manual_voice_id", None) if para else None),
+        manual_voice_id=((getattr(para, "manual_voice_id", None) if para else None) or tts_voice_id),
         manual_engine=(getattr(para, "manual_engine", None) if para else None),
         # v6 逐句三轴导演覆盖
         sentence_overrides=(getattr(para, "sentence_overrides", None) if para else None),
@@ -2560,9 +2590,7 @@ def build_routing_input(
     )
 
 
-def _match_retry_input(
-    inputs: List["TtsRoutingInput"], seg_id: str
-) -> Optional["TtsRoutingInput"]:
+def _match_retry_input(inputs: List["TtsRoutingInput"], seg_id: str) -> Optional["TtsRoutingInput"]:
     """质检重试回调用：按 seg_id 尾部段落号精确匹配原输入。
 
     历史教训（2026-10-13 Run B 全书实证）：旧实现用子串包含判断
