@@ -126,6 +126,7 @@ class TTSTaskResult:
     engine: str = "unknown"
     text_hash: Optional[str] = None
     voice_id: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 @dataclass

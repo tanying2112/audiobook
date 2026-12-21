@@ -135,7 +135,7 @@ class KokoroPort(RemoteTTSPort):
                             "engine": result.engine,
                             "voice_id": result.voice_id,
                             "text_hash": result.text_hash,
-                            "metadata": result.metadata,
+                            "metadata": getattr(result, "metadata", None),
                         }
                     )
 

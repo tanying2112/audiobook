@@ -1082,17 +1082,19 @@ class SynthesizeStage(StageHandler):
                 marker.write_text(str(kwargs.get("project_id")), encoding="utf-8")
         else:
             output_path = None
-        pipeline = SynthesizePipeline(output_dir=str(output_path) if output_path else "./output")
+        port = None
         if input_data.forced_engine:
             from ..tts.port_factory import create_engine
 
-            pipeline._port = create_engine(
+            port = create_engine(
                 input_data.forced_engine,
                 output_dir=str(output_path or "./output"),
                 max_concurrent=1,
             )
-            if hasattr(pipeline, "_pending_port"):
-                pipeline._pending_port = None
+        pipeline = SynthesizePipeline(
+            output_dir=str(output_path) if output_path else "./output",
+            port=port,
+        )
         result = pipeline.run([input_data])
         # 兼容同步/异步两种 run() 实现（及测试替身）：协程则等待，否则原样返回
         if asyncio.iscoroutine(result):

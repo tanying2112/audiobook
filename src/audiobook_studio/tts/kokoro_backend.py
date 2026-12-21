@@ -560,6 +560,7 @@ class KokoroBackend(BaseTTSEngine):
                 text_hash=result.text_hash,
                 voice_id=result.voice_id,
                 started_at=None,
+                metadata=getattr(result, "metadata", None),
             )
         except Exception as e:
             logger.error(f"Synthesis failed: {e}")
