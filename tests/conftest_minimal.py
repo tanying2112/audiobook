@@ -722,8 +722,22 @@ def _mock_sf_write(path, data, sr):
     Path(path).write_bytes(b"\x00" * len(data))  # noqa: F821
 
 
+def _mock_sf_read(path, *args, **kwargs):
+    # Mock-mode pipelines read pieces back (e.g. sentence-level synthesis in
+    # synthesize.py unpacks ``data, sr = sf.read(...)`` then does ndarray math:
+    # ndim/mean/astype/np.concatenate). A bare MagicMock attribute unpacks to
+    # nothing → "ValueError: not enough values to unpack (expected 2, got 0)".
+    # Return a tiny silent 1-D float32 array at 24kHz so the read-back path
+    # keeps working under the canonical mock environment. numpy stays real in
+    # this environment (scipy.signal pre-import keeps it out of the mock loop).
+    import numpy as _np
+
+    return _np.zeros(16, dtype="float32"), 24000
+
+
 mock_sf = MagicMock()
 mock_sf.write = _mock_sf_write
+mock_sf.read = _mock_sf_read
 sys.modules["soundfile"] = mock_sf
 
 # ═══════════════════════════════════════════════════════════════════════════
