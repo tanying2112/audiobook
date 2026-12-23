@@ -14,9 +14,16 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-# Import promotion_gate module to allow tests to patch functions
-# Functions are accessed via promotion_gate.module_function to ensure patches work
-from . import promotion_gate
+# NOTE: promotion_gate is imported INSIDE the functions that need it
+# (check_golden_dataset / check_quality_improvement / evaluate_promotion).
+# A top-level ``from . import promotion_gate`` here forms a circular import:
+# promotion_gate re-exports GateResult from this module at import time, so if
+# anything imports promotion.py before promotion_gate.py (e.g. the isort-
+# alphabetical order of integration.py's ``from .audio_quality_gate import``
+# preceding ``from .promotion_gate import``), promotion_gate.py would try to
+# read GateResult from a partially initialized promotion module. The deferred
+# import preserves the patching contract: functions still access everything
+# via promotion_gate.<name> on the same module object from sys.modules.
 from .regression_suite import get_regression_suite
 
 logger = logging.getLogger(__name__)
@@ -125,6 +132,8 @@ def check_golden_dataset(
     threshold: float = 0.95,
 ) -> GateResult:
     """检查黄金数据集通过率 (真实 pipeline 运行用例，统计通过比例)."""
+    from . import promotion_gate  # deferred: breaks promotion <-> promotion_gate import cycle
+
     examples = promotion_gate._load_golden_examples(stage)
     if not examples:
         return GateResult(
@@ -243,6 +252,8 @@ def check_quality_improvement(
     threshold: float = 1.02,  # 102% = 至少提升 2%
 ) -> GateResult:
     """比较新旧版本质量指标, 要求新版本 ≥ 旧版 102% (ratio = new/old, ≥1.0=提升)."""
+    from . import promotion_gate  # deferred: breaks promotion <-> promotion_gate import cycle
+
     # Use original stage name for prompt loading (matches prompts/ dir structure)
     old_prompt = promotion_gate._load_prompt_version(stage, old_version)
     new_prompt = promotion_gate._load_prompt_version(stage, new_version)
@@ -470,6 +481,8 @@ def evaluate_promotion(
     Returns:
         PromotionVerdict 判定结果
     """
+    from . import promotion_gate  # deferred: breaks promotion <-> promotion_gate import cycle
+
     new_prompt = promotion_gate._load_prompt_version(stage, new_version)
     if not new_prompt:
         return PromotionVerdict(
