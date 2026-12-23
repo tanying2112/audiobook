@@ -214,8 +214,13 @@ class TestMiddlewareOrder:
 
     def test_response_flow_cors_after_gzip(self, client: TestClient) -> None:
         """Response: CORS headers added after GZip compression."""
+        # Use the test-owned /middleware-test/large endpoint, NOT /docs: the
+        # built-in docs HTML size hovers right at the GZip minimum_size=1000
+        # threshold and flips between fastapi versions (compressed locally,
+        # uncompressed on the pinned CI fastapi), which made this test flaky
+        # by environment. The large endpoint is deterministically >1000 bytes.
         r = client.get(
-            "/docs",
+            "/middleware-test/large",
             headers={"Origin": "http://localhost:5173", "Accept-Encoding": "gzip", "Host": "localhost"},
         )
         assert r.status_code == 200
@@ -316,7 +321,10 @@ class TestGZipIntegration:
 
     def test_gzip_compresses_large_responses(self, client: TestClient) -> None:
         """GZip compresses responses > minimum_size (1000 bytes)."""
-        r = client.get("/docs", headers={"Host": "localhost", "Accept-Encoding": "gzip"})
+        # See test_response_flow_cors_after_gzip: /middleware-test/large is a
+        # stable >1000-byte payload; /docs flips around the threshold across
+        # fastapi versions (environment-dependent, not a middleware property).
+        r = client.get("/middleware-test/large", headers={"Host": "localhost", "Accept-Encoding": "gzip"})
         assert r.status_code == 200
         assert r.headers.get("content-encoding") == "gzip"
         assert "Accept-Encoding" in r.headers.get("vary", "")

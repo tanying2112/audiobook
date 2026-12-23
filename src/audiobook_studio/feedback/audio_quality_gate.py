@@ -28,6 +28,7 @@ WER_REGRESSION_TOLERANCE = 0.02
 @dataclass
 class AudioGateThresholds:
     """音频门禁阈值（对齐 AudioQualityReport 默认）。"""
+
     mos_min: float = 3.5
     wer_max: float = 0.15
     speaker_cosine_min: float = 0.85
@@ -35,7 +36,7 @@ class AudioGateThresholds:
 
 def evaluate_audio_gate(
     candidate_wavs: List[str],
-    baseline_wavs: List[str],
+    baseline_wavs: List[Optional[str]],
     reference_texts: List[str],
     language: str = "zh",
     thresholds: Optional[AudioGateThresholds] = None,
@@ -46,7 +47,8 @@ def evaluate_audio_gate(
 
     Args:
         candidate_wavs: 候选版本音频文件路径列表（必填）
-        baseline_wavs: 基线版本音频文件路径列表（可选，同长度；缺省时仅测绝对阈值）
+        baseline_wavs: 基线版本音频文件路径列表（可选，同长度；元素可为 None
+            —— 短于候选数时自动补 None 表示该样本无基线；缺省时仅测绝对阈值）
         reference_texts: 对应的参考文本列表（必填）
         language: 语言代码（zh/en/ja/ko 等），用于 WER 字符级 Levenshtein
         thresholds: 自定义阈值（None 则使用 AudioGateThresholds 默认）
@@ -113,7 +115,10 @@ def evaluate_audio_gate(
 
         try:
             report = check_audio_quality(
-                c_wav, ref, b_wav, language,
+                c_wav,
+                ref,
+                b_wav,
+                language,
                 mos_threshold=th.mos_min,
                 wer_threshold=th.wer_max,
                 speaker_cosine_threshold=th.speaker_cosine_min,
@@ -123,18 +128,26 @@ def evaluate_audio_gate(
             # 若有基线，额外检查不回退（MOS/SpeakerCosine 不低于基线 98%、WER 不高于基线 102%）
             if b_wav:
                 base_report = check_audio_quality(
-                    b_wav, ref, c_wav, language,
+                    b_wav,
+                    ref,
+                    c_wav,
+                    language,
                     mos_threshold=th.mos_min,
                     wer_threshold=th.wer_max,
                     speaker_cosine_threshold=th.speaker_cosine_min,
                 )
                 # 对比：候选不得显著弱于基线
-                mos_ok = (report.mos is None or base_report.mos is None or
-                          report.mos >= base_report.mos * 0.98)
-                wer_ok = (report.wer is None or base_report.wer is None or
-                          report.wer <= base_report.wer + WER_REGRESSION_TOLERANCE)
-                spk_ok = (report.speaker_cosine is None or base_report.speaker_cosine is None or
-                          report.speaker_cosine >= base_report.speaker_cosine * 0.98)
+                mos_ok = report.mos is None or base_report.mos is None or report.mos >= base_report.mos * 0.98
+                wer_ok = (
+                    report.wer is None
+                    or base_report.wer is None
+                    or report.wer <= base_report.wer + WER_REGRESSION_TOLERANCE
+                )
+                spk_ok = (
+                    report.speaker_cosine is None
+                    or base_report.speaker_cosine is None
+                    or report.speaker_cosine >= base_report.speaker_cosine * 0.98
+                )
                 sample_passed = sample_passed and mos_ok and wer_ok and spk_ok
 
             passed_all = passed_all and sample_passed
@@ -142,7 +155,9 @@ def evaluate_audio_gate(
             m = f"{report.mos:.2f}" if report.mos is not None else "N/A"
             w = f"{report.wer:.3f}" if report.wer is not None else "N/A"
             s = f"{report.speaker_cosine:.3f}" if report.speaker_cosine is not None else "N/A"
-            details_parts.append(f"#{i} mos={m}/{th.mos_min} wer={w}/{th.wer_max} spk={s}/{th.speaker_cosine_min} {'✅' if sample_passed else '❌'}")
+            details_parts.append(
+                f"#{i} mos={m}/{th.mos_min} wer={w}/{th.wer_max} spk={s}/{th.speaker_cosine_min} {'✅' if sample_passed else '❌'}"
+            )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Audio gate 样本 {i} 评测异常: {e}")
             passed_all = False

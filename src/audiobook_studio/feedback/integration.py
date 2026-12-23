@@ -23,9 +23,15 @@ from typing import Any, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from ..harness.config import get_harness_settings
+from ..harness.spotcheck import human_preference_score_for, resolve_human_default
 from ..pipeline.feedback_collector import FeedbackCollector, StageCapture, create_feedback_collector
 from .ab_test import ABTestReport, run_ab_test_with_pipeline_rerun
+
+# Batch 2.1: 音频质量门禁
+from .audio_quality_gate import AudioGateThresholds, evaluate_audio_gate
 from .auto_processor import create_auto_processor
+from .canary import NON_PROMPT_DRIVEN_STAGES, STAGE_TYPE, check_input_compatibility
 from .deploy import deploy_prompt, promote_candidate
 from .pr_automation import MergeResult, PRResult, create_prompt_upgrade_pr, monitor_and_merge_pr
 from .processor import AggregateAnalysis
@@ -33,11 +39,6 @@ from .promotion_gate import PromotionVerdict, _golden_to_pipeline_stage
 from .promotion_gate import _load_golden_examples
 from .promotion_gate import _load_golden_examples as load_golden_for_ab
 from .promotion_gate import _run_stage_with_prompt_version, evaluate_promotion
-# Batch 2.1: 音频质量门禁
-from .audio_quality_gate import evaluate_audio_gate, AudioGateThresholds
-from ..harness.config import get_harness_settings
-from .canary import NON_PROMPT_DRIVEN_STAGES, STAGE_TYPE, check_input_compatibility
-from ..harness.spotcheck import human_preference_score_for, resolve_human_default
 from .prompt_upgrader import _load_current_prompt, batch_upgrade
 from .quality_enhancement import FreeTierHealth, check_semantic_coherence, get_free_tier_health
 
@@ -72,7 +73,7 @@ def _log_self_iteration_event(event_type: str, data: Dict[str, Any]) -> None:
         logger.error(f"Failed to write self-iteration log: {e}")
 
 
-def _router_blind_judge(stage: str):
+def _router_blind_judge(stage: str) -> Callable[[Any, Any, Any], "tuple[float, float, str]"]:
     """A/B 盲评适配器：LLMJudgeEnsemble 默认面板是 openrouter/anthropic/openai
     三个外部 provider（本机未配置，恒失败 → 恒启发式兜底）。这里把评审客户端换成
     应用统一 router（读 llm_providers.yaml 的真实 provider 链，如 local_fcc_gateway），
@@ -83,7 +84,13 @@ def _router_blind_judge(stage: str):
     from .llm_judge import LLMJudgeEnsemble, RubricScores
 
     class _RouterJudgeClient:
-        def call(self, prompt, response_model=RubricScores, temperature=0.1, **kw):
+        def call(
+            self,
+            prompt: str,
+            response_model: type = RubricScores,
+            temperature: float = 0.1,
+            **kw: Any,
+        ) -> "SimpleNamespace":
             from ..llm.router import get_llm_router
 
             result = get_llm_router().call(
@@ -95,7 +102,7 @@ def _router_blind_judge(stage: str):
 
     ens = LLMJudgeEnsemble(models=["app_router"], client_factory=lambda model: _RouterJudgeClient())
 
-    def judge_fn(input_data, output_a, output_b):
+    def judge_fn(input_data: Any, output_a: Any, output_b: Any) -> "tuple[float, float, str]":
         try:
             r = ens.judge(input_data, output_a, output_b, stage=stage)
             return r.score_a, r.score_b, (r.rationale or "")[:300]
@@ -312,9 +319,15 @@ class SelfIterationLoop:
                         deploy_decision = promote_candidate(
                             stage=stage,
                             candidate_version=new_version,
-                            golden_dataset_pass_rate=gate_scores.get("黄金数据集通过率", validation.get("golden_pass_rate", 0.0)),
-                            quality_score_ratio=gate_scores.get("质量 ≥ 旧版 102%", validation.get("avg_quality_ratio", 0.0)),
-                            format_compliance_rate=gate_scores.get("格式合规率", validation.get("format_compliance_rate", 1.0)),
+                            golden_dataset_pass_rate=gate_scores.get(
+                                "黄金数据集通过率", validation.get("golden_pass_rate", 0.0)
+                            ),
+                            quality_score_ratio=gate_scores.get(
+                                "质量 ≥ 旧版 102%", validation.get("avg_quality_ratio", 0.0)
+                            ),
+                            format_compliance_rate=gate_scores.get(
+                                "格式合规率", validation.get("format_compliance_rate", 1.0)
+                            ),
                             human_preference_score=human_preference_score_for(stage, default=resolve_human_default()),
                             prompts_dir=Path("prompts"),  # Production prompts directory
                             auto_deploy=True,
@@ -519,8 +532,12 @@ class SelfIterationLoop:
                     similarity = score_output_vs_expected(expected_output, new_output, stage=stage)
                     baseline_similarity = score_output_vs_expected(expected_output, old_output, stage=stage)
 
-                    q_new = _aggregate_quality_score(_compute_text_quality_metrics(new_output, expected_output, input_data), stage_type)
-                    q_old = _aggregate_quality_score(_compute_text_quality_metrics(old_output, expected_output, input_data), stage_type)
+                    q_new = _aggregate_quality_score(
+                        _compute_text_quality_metrics(new_output, expected_output, input_data), stage_type
+                    )
+                    q_old = _aggregate_quality_score(
+                        _compute_text_quality_metrics(old_output, expected_output, input_data), stage_type
+                    )
                     quality_ratio = (q_new / q_old) if q_old > 0 else (1.0 if q_new > 0 else 0.0)
 
                     validation_scores.append(
@@ -529,7 +546,8 @@ class SelfIterationLoop:
                             "similarity_to_expected": similarity,
                             "baseline_similarity": baseline_similarity,
                             "quality_ratio": quality_ratio,
-                            "passed": example_passes_gate(expected_output, new_output, stage=stage) and quality_ratio >= 1.02,
+                            "passed": example_passes_gate(expected_output, new_output, stage=stage)
+                            and quality_ratio >= 1.02,
                         }
                     )
 

@@ -958,13 +958,19 @@ class BootstrapFewShotOptimizer:
         # Extract scores from GEPA detailed results if available
         if hasattr(module, "detailed_results"):
             results = module.detailed_results
-            if hasattr(results, "val_aggregate_scores") and results.val_aggregate_scores:
-                # Use GEPA scores to estimate accuracy
-                # Scores are in range [0, 1] from our metric
-                avg_score = sum(results.val_aggregate_scores) / len(results.val_aggregate_scores)
-                # Distribute score between character and voice based on weights
-                char_correct = int(avg_score * self.loss_fn.weights["character_recognition"] * total)
-                voice_correct = int(avg_score * self.loss_fn.weights["voice_design"] * total)
+            if hasattr(results, "val_aggregate_scores"):
+                # Materialize first: a truthiness check is not enough — a
+                # MagicMock (dspy mocked in hermetic test envs) is ALWAYS
+                # truthy yet yields an EMPTY iteration, so sum()=0 and len()=0
+                # would divide by zero. An empty real list is falsy anyway.
+                scores = list(results.val_aggregate_scores or [])
+                if scores:
+                    # Use GEPA scores to estimate accuracy
+                    # Scores are in range [0, 1] from our metric
+                    avg_score = sum(scores) / len(scores)
+                    # Distribute score between character and voice based on weights
+                    char_correct = int(avg_score * self.loss_fn.weights["character_recognition"] * total)
+                    voice_correct = int(avg_score * self.loss_fn.weights["voice_design"] * total)
 
         # Count metric calls from GEPA
         metric_calls = self.budget_limit  # GEPA tracks this internally

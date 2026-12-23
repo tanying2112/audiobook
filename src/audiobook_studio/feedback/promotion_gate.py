@@ -37,7 +37,6 @@ from .canary import (
     STAGE_TYPE,
     _convert_input_to_model,
     _get_required_input_fields,
-    check_input_compatibility,
     _golden_to_pipeline_stage,
     _load_golden_examples,
     _load_prompt_version,
@@ -46,6 +45,7 @@ from .canary import (
     _run_stage_with_prompt_version,
     _self_iteration_mock_enabled,
 )
+from .canary import check_input_compatibility as check_input_compatibility
 
 # promotion classes (imported third, after canary functions are available in this module)
 from .promotion import (

@@ -198,8 +198,12 @@ class TestMeasureLoudness:
             side_effect=Exception("ffprobe crashed"),
         ):
             i, lra, tp, thresh = f._measure_loudness(audio)
-        assert i == -20.0  # defaults
-        assert thresh == -40.0
+        # Failure returns explicit zeros by design — the old fallback to
+        # -20/-40 defaults masked the fact that measurement never ran.
+        assert i == 0.0
+        assert lra == 0.0
+        assert tp == 0.0
+        assert thresh == 0.0
 
 
 class TestGetDuration:

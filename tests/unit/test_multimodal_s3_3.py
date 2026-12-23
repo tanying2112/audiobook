@@ -60,6 +60,7 @@ def test_qc_adapt_audio(tmp_path: Path):
     assert out.exists() and out.stat().st_size > 0
 
 
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
 def test_local_bgm_generator_without_asset_returns_silence(tmp_path: Path):
     gen = mm.LocalBgmGenerator(bgm_asset=None)
     out = gen.generate("calm", 0.4, tmp_path / "bgm.mp3")
@@ -72,6 +73,7 @@ def test_remote_generative_stub_is_honest():
         gen.generate("epic battle theme", 3.0, Path("/tmp/x.mp3"))
 
 
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg required")
 def test_local_bgm_generator_loops_asset(tmp_path: Path):
     asset = _tone_wav(tmp_path / "loop.wav", freq=90, seconds=0.3)
     gen = mm.LocalBgmGenerator(bgm_asset=asset)

@@ -33,6 +33,7 @@ def test_generate_run_id():
 
 def test_stage_order():
     """Test stage order."""
-    assert len(_stage_order) == 7
+    # v0.4 adds audio_director + audio_postprocess stages (7 -> 8).
+    assert len(_stage_order) == 8
     assert _stage_order[0] == "extract"
     assert _stage_order[-1] == "quality"

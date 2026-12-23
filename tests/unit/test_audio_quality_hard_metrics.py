@@ -59,11 +59,7 @@ if sf is None:  # pragma: no cover
     import soundfile as sf  # type: ignore
 
 # 离线导入即成功证明模块翻转字段无环引用
-from src.audiobook_studio.audio_quality import (
-    SegmentQualityResult,
-    _run_hard_metrics_async,
-    check_all_segments,
-)
+from src.audiobook_studio.audio_quality import SegmentQualityResult, _run_hard_metrics_async, check_all_segments
 
 # ── 真实音频 fixture（红线 #1：不 mock 不凑数）───────────────────────────────
 
@@ -293,7 +289,10 @@ class TestRealDnsmosDistinguishesBad:
 
         proc = subprocess.run(
             [sys.executable, str(SCRIPT)],
-            env={**os.environ, "PYTHONPATH": str(SCRIPT.parents[1] / "src")},
+            env={
+                **os.environ,
+                "PYTHONPATH": os.pathsep.join([str(SCRIPT.parents[1]), str(SCRIPT.parents[1] / "src")]),
+            },
             capture_output=True,
             text=True,
             timeout=180,
@@ -302,6 +301,9 @@ class TestRealDnsmosDistinguishesBad:
         # 诚实降级：依赖/模型/fixture 未就绪 — skip 而非伪装通过
         if proc.returncode == 2:
             pytest.skip(f"real DNSMOS gate gracefully degraded: {out.strip()[-400:]}")
-        # 额外校验脚本真的跑出了数值（杜绝脚本结构被改后悄悄假过）
+        # 额外校验脚本真的跑出了数值（杜绝脚本结构被改后悄悄假过）。
+        # 注意：脚本 import 的是 ``src.audiobook_studio...``（带 src 前缀包），
+        # 所以子进程 PYTHONPATH 必须含仓库根（src 包的父目录），仅有 <root>/src
+        # 会让 CI 上 ModuleNotFoundError: No module named 'src' 崩掉整个脚本。
         assert "ovr=" in out, f"script ran but produced no MOS output:\n{out}"
         assert proc.returncode == 0, f"real DNSMOS gate FAILED (bad sample not recognized):\n{out}"
