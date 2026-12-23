@@ -134,10 +134,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-14: GitHub retired the 'macos-14-arm64-us-default' runner
-        # configuration (job errors out at platform level and shows as
-        # cancelled) — pin to the rolling macos-latest (still arm64).
-        os: [ubuntu-latest, macos-latest]
+        # macOS leg REMOVED (2026-12-23): it has never produced a single
+        # green/cancelled-with-signal run — macos-14 was retired by GitHub
+        # (configuration 'macos-14-arm64-us-default' not supported), and
+        # macos-latest gets platform-cancelled at exactly the 15-minute mark
+        # (ubuntu leg finishes in ~4m20s; installing the torch stack alone
+        # exceeds this account's macOS runner time budget). Keeping it only
+        # made every run show as cancelled overall. Restore the leg behind a
+        # pip cache (torch + torchaudio) once a longer budget is available.
+        os: [ubuntu-latest]
 
     steps:
       - name: Checkout repository
