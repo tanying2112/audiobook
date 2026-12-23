@@ -524,10 +524,13 @@ class TestIntegration:
             success = config.update_genre_rules("玄幻", result.proposed_rules, result.confidence, result.reasoning)
             assert success
 
-            # Verify rules updated
+            # Verify rules updated. _heuristic_reflection emits SEMANTIC keys
+            # (not learned_N): for emotion the key is the corrected value
+            # itself ("intense"); for speech_rate it is the speaker-role key
+            # ("default" when no speaker context is provided).
             rules = config.get_genre_rules("玄幻")
-            assert "learned_0" in rules["emotion_defaults"]
-            assert "learned_0" in rules["speech_rate"]
+            assert rules["emotion_defaults"].get("intense") == "intense"
+            assert rules["speech_rate"].get("default") == pytest.approx(1.15)
 
 
 if __name__ == "__main__":

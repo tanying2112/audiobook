@@ -1016,7 +1016,14 @@ class FunASRBackend(ASRBackend):
         import importlib.util
 
         self._ensure_model_cached()
-        if importlib.util.find_spec("funasr") is None:
+        # importlib.util.find_spec raises ValueError when an entry already sits
+        # in sys.modules WITHOUT a __spec__ (e.g. a test-injected fake module
+        # via monkeypatch.setitem(sys.modules, "funasr", types.ModuleType(...))).
+        # Treat an existing sys.modules entry as "installed" and let the actual
+        # import surface any genuine problem instead.
+        import sys
+
+        if "funasr" not in sys.modules and importlib.util.find_spec("funasr") is None:
             raise RuntimeError("FunASR not installed. Install with: pip install funasr")
         if not ASR_PROC_PATH.exists():
             raise RuntimeError(f"ASR worker script missing: {ASR_PROC_PATH}")
@@ -1116,10 +1123,7 @@ class FunASRBackend(ASRBackend):
         if proc.returncode != 0:
             # rc=139 = SIGSEGV 等硬死：worker 已进程隔离，不再连坐本进程。
             stderr_tail = (proc.stderr or "").strip()[-300:]
-            return _fail(
-                f"ASR worker exited rc={proc.returncode}"
-                + (f": {stderr_tail}" if stderr_tail else "")
-            )
+            return _fail(f"ASR worker exited rc={proc.returncode}" + (f": {stderr_tail}" if stderr_tail else ""))
         stdout = (proc.stdout or "").strip()
         last_line = stdout.splitlines()[-1] if stdout else ""
         try:

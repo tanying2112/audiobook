@@ -99,7 +99,15 @@ class TestKokoroBackendInitialization:
             mock_mode=False,
         )
 
-        with patch.dict("sys.modules", {"onnxruntime": MagicMock()}):
+        # kokoro_onnx is NOT declared in pyproject dependencies, so CI images
+        # may legitimately lack it. initialize() imports ``kokoro_onnx`` BEFORE
+        # the model-file existence check, so without stubbing the import the
+        # test would die with ModuleNotFoundError instead of the expected
+        # FileNotFoundError on kokoro_onnx-less environments. Stub BOTH deps.
+        with patch.dict(
+            "sys.modules",
+            {"onnxruntime": MagicMock(), "kokoro_onnx": MagicMock()},
+        ):
             with pytest.raises(FileNotFoundError, match="Kokoro model not found"):
                 await backend.initialize()
 

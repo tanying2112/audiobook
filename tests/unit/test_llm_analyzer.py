@@ -166,12 +166,18 @@ class TestAnalyzeMock:
         assert "prosody_robotic" in result.pattern_tags
 
     def test_mock_no_tags_for_unknown(self, analyzer):
-        """未知关键词应返回空 pattern_tags."""
+        """未知关键词应返回空 pattern_tags.
+
+        NOTE: the rationale must avoid every keyword in the mock pattern
+        tables (feedback/llm_analyzer.py analyze_mock), including the English
+        "style" (style_issue) — "a style preference" would now legitimately
+        match, so keep the sample deliberately neutral.
+        """
         result = analyzer.analyze_mock(
             stage="translate",
             llm_output={"text": "A"},
             corrected_output={"text": "B"},
-            rationale="just a style preference",
+            rationale="just a preference",
             key_differences=["text: 'A' → 'B'"],
         )
         assert result.pattern_tags == []

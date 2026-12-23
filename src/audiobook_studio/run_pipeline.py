@@ -267,6 +267,15 @@ BOOK_CONFIG: dict = {
         "language": "en",
         "num_mock_chapters": 1,
     },
+    "医学导论": {
+        "title": "医学导论",
+        "author": "测试作者",
+        "genre": "教材",
+        "era": "现代",
+        "difficulty": "B",
+        "language": "zh",
+        "num_mock_chapters": 1,
+    },
 }
 
 # ── Helper Functions ────────────────────────────────────────────────────────

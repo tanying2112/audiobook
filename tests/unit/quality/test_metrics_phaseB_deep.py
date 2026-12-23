@@ -59,25 +59,41 @@ def test_whisper_real_get_name():
 
 
 def test_funasr_real_transcribe(monkeypatch):
-    fake_funasr = types.ModuleType("funasr")
+    """FunASR real-transcribe path exercises the isolated worker protocol.
 
-    class _AutoModel:
-        def __init__(self, **kw):
-            pass
+    Real transcription now runs in an isolated subprocess (_asr_proc.py), so
+    a sys.modules-injected fake ``funasr.AutoModel`` can no longer reach it.
+    The fake module now only satisfies the availability precheck in
+    ``_initialize`` (which must tolerate spec-less injected modules), and the
+    worker invocation itself is stubbed to return the documented JSON
+    protocol payload, asserting the backend parses it into a structured
+    ASRResult.
+    """
+    import json as _json
+    import subprocess as _subprocess
 
-        def generate(self, **kw):
-            return [
-                {
-                    "text": "识别结果",
-                    "words": [{"word": "识别", "start": 0.0, "end": 1.0, "confidence": 0.9}],
-                    "language": "zh",
-                    "confidence": 0.9,
-                    "duration": 3.7,
-                }
-            ]
+    monkeypatch.setitem(sys.modules, "funasr", types.ModuleType("funasr"))
 
-    fake_funasr.AutoModel = _AutoModel
-    monkeypatch.setitem(sys.modules, "funasr", fake_funasr)
+    worker_payload = {
+        "success": True,
+        "text": "识别结果",
+        "words": [{"word": "识别", "start": 0.0, "end": 1.0, "confidence": 0.9}],
+        "language": "zh",
+        "confidence": 0.9,
+        "duration_ms": 3700,
+    }
+
+    class _FakeCompleted:
+        returncode = 0
+        stdout = _json.dumps(worker_payload)
+        stderr = ""
+
+    def _fake_run(cmd, **kwargs):
+        # Worker contract: python _asr_proc.py <audio> <model> <device>.
+        assert any(str(p).endswith("_asr_proc.py") for p in cmd), cmd
+        return _FakeCompleted()
+
+    monkeypatch.setattr(_subprocess, "run", _fake_run)
 
     backend = M.FunASRBackend(model_name="paraformer-zh")
     res = backend.transcribe("dummy.wav")
