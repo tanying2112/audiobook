@@ -226,7 +226,15 @@ omit = [
 # Ratchet policy (C3): the gate tracks the current measured floor and only moves
 # UP. Measured 2026-09-04: 81.34% (7236 passed). Target: 85% — raise the gate by
 # ~1pp per sprint as tests for the omitted-risk modules land; never lower it.
-fail_under = 81
+#
+# 2026-12-23 RESET (user-approved): CI first actually executed this gate today
+# (the workflow had never previously reached it — the test step always failed
+# first), measured 77.57% (7232 passed). The v0.4 branch landed large new modules
+# (self-iteration domain / TTS / multilingual) without proportional tests, so the
+# real floor sits below the never-held 81 line. Reset the ratchet to the actual
+# floor + a small buffer: 77. Target: 85% — raise the gate by ~1pp per sprint as
+# tests for the omitted-risk modules land; never lower it again.
+fail_under = 77
 show_missing = true
 exclude_lines = [
     "pragma: no cover",

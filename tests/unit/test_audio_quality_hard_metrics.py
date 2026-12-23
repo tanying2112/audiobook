@@ -69,7 +69,15 @@ def clean_speech_wav(tmp_path: Path) -> Path:
     """一段真实合成语音。优先复用 output/ 真语料；不可得则用 16kHz 调幅语声状信号。"""
     real = Path("output/1_ch2_p1.wav")
     if real.exists():
-        return real
+        try:
+            # 存在 ≠ 可读：CI 的两个 pytest 步骤共享 workspace，运行期其他
+            # 测试可能在 output/ 留下同名损坏工件（LibsndfileError: Format
+            # not recognised），曾把本 fixture 的消费者在 setup 期炸成 ERROR。
+            # 只在能被 soundfile 正常识别时才复用，否则诚实降级到合成退路。
+            sf.info(str(real))
+            return real
+        except Exception:
+            pass
     # 退路：合成一段更像语声的调幅信号（非纯音），仍真实、可推理
     sr = 16000
     t = np.linspace(0, 10, sr * 10, endpoint=False)
