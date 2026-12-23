@@ -97,7 +97,12 @@ jobs:
         env:
           MOCK_LLM: "true"
         run: |
-          pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --cov=src/audiobook_studio --cov-branch --cov-fail-under=81 \
+          # The threshold lives in pyproject.toml ([tool.coverage.report]
+          # fail_under, with the ratchet history comment) — do NOT hardcode it
+          # here: a CLI --cov-fail-under would silently override pyproject and
+          # the two would drift apart again (the CLI copy stayed at 81 after
+          # pyproject was reset to 77 and failed the gate).
+          pytest tests/unit/ -q --tb=line --timeout=120 -m "not integration and not e2e" --cov=src/audiobook_studio --cov-branch \
             --ignore=tests/unit/tasks/test_export_tasks.py \
             --ignore=tests/unit/test_export_tasks_signature_regression.py \
             --ignore=tests/unit/tasks/test_tts_tasks.py \
