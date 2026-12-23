@@ -2,6 +2,8 @@
 
 from typing import Any, Dict
 
+import pytest
+
 from src.audiobook_studio.feedback.prompt_compiler import stage_to_prompt_dir
 from src.audiobook_studio.harness.dashboard import get_harness_dashboard
 from src.audiobook_studio.harness.golden import GoldenDatasetManager
@@ -168,6 +170,22 @@ def test_sop_use_learned_env_switch(monkeypatch):
 
 def test_learned_experiment_records_evidence(tmp_path, monkeypatch):
     """run_learned_experiment 离线（MockLM）跑通 GEPA 并落盘可回读的证据。"""
+    # 该测试断言的是"真 GEPA 多目标优化端到端"（500 次推理预算、Pareto 前沿
+    # 非空、evidence 落盘）。CI 的依赖解析里没有 dspy，conftest_minimal 会往
+    # sys.modules 注入 MagicMock 假树——被 mock 的 GEPA.compile 不产生任何
+    # Pareto 前沿，pareto_frontier_size 恒为 0，断言在本环境结构性不可达。
+    # 按 harness 红线（不 fake success），mock 环境下诚实 skip，仅在装有
+    # 真 dspy 的环境（本地 .venv、装齐依赖的开发机）真跑。判定在运行时做：
+    # conftest 注入的 dspy 是 MagicMock 实例，真 dspy 是 module。
+    import sys
+    from unittest.mock import MagicMock as _MagicMock
+
+    if isinstance(sys.modules.get("dspy"), _MagicMock):
+        pytest.skip(
+            "real GEPA end-to-end needs a real dspy install; CI resolves without "
+            "dspy and conftest_minimal injects MagicMocks, making the "
+            "500-iteration / pareto_frontier / evidence assertions unreachable"
+        )
     monkeypatch.setenv("MOCK_LLM", "true")
     from src.audiobook_studio.harness.learned_experiment import load_experiment_records, run_learned_experiment
 
