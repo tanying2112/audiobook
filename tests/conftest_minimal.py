@@ -739,6 +739,19 @@ mock_sf = MagicMock()
 mock_sf.write = _mock_sf_write
 mock_sf.read = _mock_sf_read
 sys.modules["soundfile"] = mock_sf
+# ⚠️ Also register the functional mock_sf as the CANONICAL entry for
+# "soundfile". The autouse ``_reset_global_state`` in tests/conftest.py
+# reinstalls every CANONICAL_MOCKED_MODULES entry into sys.modules after EACH
+# test. Without this line, the mock-loop entry (a BARE MagicMock) wins that
+# restore in any environment where the loop actually shadowed "soundfile"
+# (i.e. nothing imported it before conftest_minimal ran — CI is exactly such
+# an environment; a dev venv whose .pth/plugin chain eagerly imports soundfile
+# skips the loop entry and hides this bug locally). A bare MagicMock's
+# ``write`` is a silent no-op, so every mock-mode engine test asserting the
+# output file exists fails with a "DONE but no file" signature on CI only.
+# Pointing the canonical entry at the *functional* mock makes the per-test
+# restore an identical flip (mock_sf -> mock_sf) in every environment.
+CANONICAL_MOCKED_MODULES["soundfile"] = mock_sf
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Shared fixtures
