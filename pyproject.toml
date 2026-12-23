@@ -9,11 +9,11 @@ description = "Audiobook Studio - AI-powered audiobook generation pipeline"
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-    "fastapi>=0.109.0",
-    "uvicorn>=0.27.0",
-    "sqlalchemy>=2.0.0",
+    "fastapi>=0.109.0,<0.115.0",  # <0.115 to avoid opentelemetry namespace package issue at import time
+    "uvicorn[standard]>=0.27.0",
+    "sqlalchemy[asyncio]>=2.0.0",
     "alembic>=1.13.0",
-    "pydantic>=2.7.0",
+    "pydantic>=2.7,<3.0",
     "pydantic-settings>=2.0.0",
     "aiosqlite>=0.19.0",
     "python-multipart>=0.0.6",
@@ -35,11 +35,11 @@ dependencies = [
     "python-json-logger>=2.0.0",
     "apscheduler>=3.10.0",
     "redis>=5.0.0",
-    "celery>=5.3.0",
+    "celery>=5.3.0,<5.7.0",
     "flower>=2.0.0",
     "bcrypt>=4.0.0",
-    "passlib>=1.7.4",
-    "pytest>=8.0.0",
+    "passlib[bcrypt]>=1.7.4",
+    "pytest>=8.0.0,<9.2",
     "pytest-cov>=4.1.0",
     "pytest-asyncio>=0.23.0",
     "pytest-mock>=3.12.0",
@@ -61,11 +61,53 @@ dependencies = [
     "funasr>=1.4.6",
     "speechbrain>=1.1.1",
     "transformers>=5.16.1",
+    "instructor>=1.0.0",
+    "opentelemetry-api>=1.20.0",
+    "opentelemetry-sdk>=1.20.0",
+    "opentelemetry-instrumentation-fastapi>=0.41b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.41b0",
+    "opentelemetry-instrumentation-httpx>=0.41b0",
+    "opentelemetry-instrumentation-requests>=0.41b0",
+    "opentelemetry-exporter-otlp>=1.20.0",
+    "opentelemetry-exporter-prometheus>=0.41b0",
+    # Auth & security
+    "python-jose[cryptography]>=3.3.0",
+    "email-validator>=2.3.0",
+    # LLM integration
+    "litellm>=1.40.0",
+    "jinja2>=3.1.0",
+    "tenacity>=8.2.0",
+    # Text extraction
+    "pdfplumber>=0.11.0",
+    "pymupdf>=1.23.0",
+    "ebooklib>=0.18",
+    "beautifulsoup4>=4.12",
+    "python-docx>=1.1.0",
+    "pillow>=10.0.0",
+    "pytesseract>=0.3.10",
+    "mutagen>=1.47",
+    # TTS
+    "edge-tts>=6.1.0",
+    # Utils
+    "python-magic>=0.4.27",
+    "requests>=2.31.0",
+    "tqdm>=4.66.0",
+    # Monitoring
+    "prometheus-fastapi-instrumentator>=6.1.0",
+    "langfuse>=2.0.0",
+    # Database
+    "asyncpg>=0.29",
+    "psycopg2-binary>=2.9",
+    # Missing deps for tests
+    "click>=8.0.0",
+    "rank-bm25>=0.2.2",
+    "chromadb>=0.4.0",
+    "einops>=0.6.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0.0",
+    "pytest>=8.0.0,<9.2",
     "pytest-cov>=4.1.0",
     "pytest-asyncio>=0.23.0",
     "pytest-mock>=3.12.0",
@@ -81,7 +123,15 @@ dev = [
     "bandit>=1.7.0",
     "detect-secrets>=1.5.0",
     "mypy>=1.8.0",
+    "ruff>=0.6.0",
     "pre-commit>=3.6.0",
+]
+evolution = [
+    "dspy-ai>=2.5.0",
+]
+docs = [
+    "mkdocs==1.5.3",
+    "mkdocs-material==9.5.13",
 ]
 
 [project.scripts]
@@ -176,7 +226,15 @@ omit = [
 # Ratchet policy (C3): the gate tracks the current measured floor and only moves
 # UP. Measured 2026-09-04: 81.34% (7236 passed). Target: 85% — raise the gate by
 # ~1pp per sprint as tests for the omitted-risk modules land; never lower it.
-fail_under = 81
+#
+# 2026-12-23 RESET (user-approved): CI first actually executed this gate today
+# (the workflow had never previously reached it — the test step always failed
+# first), measured 77.57% (7232 passed). The v0.4 branch landed large new modules
+# (self-iteration domain / TTS / multilingual) without proportional tests, so the
+# real floor sits below the never-held 81 line. Reset the ratchet to the actual
+# floor + a small buffer: 77. Target: 85% — raise the gate by ~1pp per sprint as
+# tests for the omitted-risk modules land; never lower it again.
+fail_under = 77
 show_missing = true
 exclude_lines = [
     "pragma: no cover",
@@ -236,6 +294,23 @@ ignore = "E203,W503"
 per-file-ignores = [
     "tests/*:S101",
     "src/audiobook_studio/tts/voice_cloning.py:ALL",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# 与既有 flake8 门禁（[tool.flake8]）对齐：C90,E,F,W,B,B9；
+# ignore 部分 = flake8 既有 ignore + 现状未满足的增量规则，
+# 收敛到「与 pre-commit 门禁等价」为止，后续逐步收紧。
+select = ["C90", "E", "F", "W", "B"]
+ignore = [
+    "E203", "E501", "E402",          # flake8 既有 ignore（W503 ruff 默认即不含）
+    "F401", "F811", "B008",          # flake8 既有 ignore
+    "C901",                          # 圈复杂度（118 处存量，flake8 未启用 mccabe）
+    "B033", "B904",                  # bugbear 增量规则（94 处存量）
+    "F841", "B018", "F601", "B004",  # 存量未达标（19 处），列入后续清理
 ]
 
 [tool.mypy]

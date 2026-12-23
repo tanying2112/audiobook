@@ -1,7 +1,8 @@
 """Hardware Profile Configuration using Pydantic Settings.
 
-Three-tier architecture:
+Four-tier architecture:
 - potato: Pure CPU, fully offline, llama.cpp + Kokoro-ONNX
+- offline: Fully-offline fallback, llama.cpp + Qwen2.5-3B GGUF for all LLM + self-iteration coach
 - cloud_hybrid: Free cloud APIs + local TTS (DEFAULT)
 - pro_studio: GPU + VoxCPM2/CosyVoice + DSPy evolution
 """
@@ -143,6 +144,10 @@ class LLMProfileConfig(BaseSettings):
     n_batch: int = 512
     temperature: float = 0.3
     max_tokens: int = 2048
+    # Keep one in-flight request per book by default; cloud free tiers are
+    # quota-sensitive and this also prevents local synthesis from being starved.
+    max_concurrency: int = 1
+    request_timeout_seconds: int = 120
     local_fallback: Dict[str, Any] = Field(default_factory=dict)
     quota_registry: Dict[str, Any] = Field(default_factory=dict)
 

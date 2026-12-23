@@ -317,6 +317,20 @@ def _force_torch_mock():
 # preserved). See the comment on the ``_reset_global_state`` teardown.
 CANONICAL_MOCKED_MODULES: dict = {}
 
+# ⚠️ Import the REAL scipy.signal BEFORE the mock loop below installs the
+# MagicMock ``torch``. export/music_bed_generator (情绪音乐床, f8027bb) does a
+# MODULE-level ``from scipy.signal import lfilter`` inside the canonical
+# package import, and a bare-MagicMock scipy cannot serve that submodule
+# import ("'scipy' is not a package"). Conversely, importing the real scipy
+# AFTER torch is shadowed also dies: scipy's array-api compat layer probes
+# ``torch.Tensor`` during import-time doc generation and crashes against the
+# mock with "issubclass() arg 2 must be a class". torch is not yet in
+# sys.modules here, so the import is clean; the loop below then skips scipy
+# per its "mocked only if not yet imported" rule and every later user
+# (``from scipy.signal import lfilter`` in music_bed_generator, lazy imports
+# in quality/*) gets the real module.
+import scipy.signal  # noqa: F401
+
 for mod_name in [
     "fitz",
     "pymupdf",
@@ -708,9 +722,36 @@ def _mock_sf_write(path, data, sr):
     Path(path).write_bytes(b"\x00" * len(data))  # noqa: F821
 
 
+def _mock_sf_read(path, *args, **kwargs):
+    # Mock-mode pipelines read pieces back (e.g. sentence-level synthesis in
+    # synthesize.py unpacks ``data, sr = sf.read(...)`` then does ndarray math:
+    # ndim/mean/astype/np.concatenate). A bare MagicMock attribute unpacks to
+    # nothing → "ValueError: not enough values to unpack (expected 2, got 0)".
+    # Return a tiny silent 1-D float32 array at 24kHz so the read-back path
+    # keeps working under the canonical mock environment. numpy stays real in
+    # this environment (scipy.signal pre-import keeps it out of the mock loop).
+    import numpy as _np
+
+    return _np.zeros(16, dtype="float32"), 24000
+
+
 mock_sf = MagicMock()
 mock_sf.write = _mock_sf_write
+mock_sf.read = _mock_sf_read
 sys.modules["soundfile"] = mock_sf
+# ⚠️ Also register the functional mock_sf as the CANONICAL entry for
+# "soundfile". The autouse ``_reset_global_state`` in tests/conftest.py
+# reinstalls every CANONICAL_MOCKED_MODULES entry into sys.modules after EACH
+# test. Without this line, the mock-loop entry (a BARE MagicMock) wins that
+# restore in any environment where the loop actually shadowed "soundfile"
+# (i.e. nothing imported it before conftest_minimal ran — CI is exactly such
+# an environment; a dev venv whose .pth/plugin chain eagerly imports soundfile
+# skips the loop entry and hides this bug locally). A bare MagicMock's
+# ``write`` is a silent no-op, so every mock-mode engine test asserting the
+# output file exists fails with a "DONE but no file" signature on CI only.
+# Pointing the canonical entry at the *functional* mock makes the per-test
+# restore an identical flip (mock_sf -> mock_sf) in every environment.
+CANONICAL_MOCKED_MODULES["soundfile"] = mock_sf
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Shared fixtures

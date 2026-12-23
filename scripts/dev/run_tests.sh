@@ -1,11 +1,21 @@
-#!/bin/bash
-cd /Users/guwj/Desktop/AI_Lab/audiobook
-source .venv/bin/activate
-echo "=== Running test_auto_run.py ==="
-python -m pytest tests/unit/test_auto_run.py -v --tb=short 2>&1 | tail -60
-echo ""
-echo "=== Running test_templates_business.py ==="
-python -m pytest tests/unit/test_templates_business.py -v --tb=short 2>&1 | tail -80
-echo ""
-echo "=== Running test_real_audio_processing.py ==="
-python -m pytest tests/integration/test_real_audio_processing.py -v --tb=short 2>&1 | tail -60
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+PYTHON="${PYTHON:-${ROOT_DIR}/.venv/bin/python}"
+cd "${ROOT_DIR}"
+
+if [[ ! -x "${PYTHON}" ]]; then
+  printf 'Python interpreter not found or not executable: %s\n' "${PYTHON}" >&2
+  exit 1
+fi
+
+run_test() {
+  local test_path="$1"
+  printf '\n=== Running %s ===\n' "${test_path}"
+  "${PYTHON}" -m pytest "${test_path}" -v --tb=short
+}
+
+run_test tests/unit/test_auto_run.py
+run_test tests/unit/test_templates_business.py
+run_test tests/integration/test_real_audio_processing.py

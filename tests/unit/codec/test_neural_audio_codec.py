@@ -34,18 +34,9 @@ if sf is None or not isinstance(sf, types.ModuleType):
 import numpy as np
 import pytest
 
-from src.audiobook_studio.codec.base import (
-    CodecBackendUnavailable,
-    CodecContainer,
-)
-from src.audiobook_studio.codec.encodec_backend import (
-    EncodecAdapter,
-    HubertSemanticTokenizer,
-)
-from src.audiobook_studio.codec.engine import (
-    compress_audio_file,
-    is_codec_enabled,
-)
+from src.audiobook_studio.codec.base import CodecBackendUnavailable, CodecContainer
+from src.audiobook_studio.codec.encodec_backend import EncodecAdapter, HubertSemanticTokenizer
+from src.audiobook_studio.codec.engine import compress_audio_file, is_codec_enabled
 from src.audiobook_studio.codec.numpy_codec import NumpyNeuralCodec
 from src.audiobook_studio.codec.opus import OpusCompressor
 
@@ -115,6 +106,11 @@ def test_container_smaller_than_pcm_for_long_clip():
 # file-level compression matches the acceptance target on real WAVs
 # --------------------------------------------------------------------------- #
 def test_compress_file_reduces_size_by_half(tmp_path):
+    # ``_reset_global_state`` reinstalls the canonical mock_sf into
+    # sys.modules["soundfile"] after every test; this test needs the REAL
+    # soundfile (the module-level ``sf`` bound at import time above) for
+    # genuine WAV I/O inside NumpyNeuralCodec.compress_file.
+    sys.modules["soundfile"] = sf
     codec_obj = NumpyNeuralCodec(16000)
     wav = tmp_path / "speech.wav"
     _make_wav(wav)
@@ -213,6 +209,11 @@ def test_quality_floor_not_garbage(codec):
 # file-level compress / decompress round-trip
 # --------------------------------------------------------------------------- #
 def test_compress_decompress_file_roundtrip(tmp_path):
+    # Same as above: this test round-trips genuine WAV data, so pin the REAL
+    # soundfile back into sys.modules for the duration of the test (the
+    # autouse per-test restore puts it back into the canonical mock state
+    # afterwards, so nothing leaks).
+    sys.modules["soundfile"] = sf
     codec_obj = NumpyNeuralCodec(16000)
     wav = tmp_path / "in.wav"
     orig, sr = _make_wav(wav)

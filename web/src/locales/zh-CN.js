@@ -645,6 +645,10 @@ export default {
     error: '异常',
     overall_completion: '整体完成度',
     view_details: '查看详情',
+    mock_mode: '模拟模式',
+    rules_only: '规则-only 质检',
+    rules_only_note: '声学模型指标已禁用;此结果仅反映规则检查,不代表真实声学质量。',
+    segment_summary: '通过 {passed}/{total} 个片段',
   },
 
   // HarnessDashboard 页面 HarnessDashboard Page
@@ -1813,6 +1817,23 @@ publish: {
     run: '运行',
     intermediate: '中间产物',
   },
+  // 标注 JSON 导入 (Run A 预制标注)
+  annotationImport: {
+    title: '导入标注 JSON',
+    description: '将预制标注 JSON (.json 全量格式 / .jsonl 逐行归档) 写入段落、路由与 TTS 编辑表，跳过 LLM 标注直接进入合成。重导入会整体替换该章既有内容。',
+    button: '导入标注',
+    files: '标注文件',
+    filesHint: '可多选：ch02.json / ch02.jsonl 标注归档，同名 ch02.txt 作为章节原文；文件名中的数字作为章号。',
+    narratorVoice: '旁白音色（可选）',
+    narratorVoiceHint: '如 zm_yunxi，留空使用默认',
+    start: '开始导入',
+    importing: '导入中…',
+    paragraphs: '段落',
+    sourceMode: '原文来源',
+    sourceParas: '原文段数',
+    gaps: '补位洞位',
+    dropped: '丢弃标题',
+  },
   knowledge: {
     title: 'Agent 知识库',
     entries: '知识条目',
@@ -1906,5 +1927,10 @@ publish: {
     includeCover: '包含封面图片',
     maxCharsPerLine: '每行字幕最大字符数',
     startExport: '开始导出',
+    exporting: '正在导出',
+    success: '导出成功',
+    failed: '导出失败',
+    status: '导出状态',
+    download: '下载',
   },
 }

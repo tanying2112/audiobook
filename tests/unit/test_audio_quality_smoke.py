@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import numpy as np
@@ -51,6 +52,31 @@ def test_check_segment(wav):
     r = AQ.check_segment(wav, "seg1")
     assert r.segment_id == "seg1"
     assert r.file_path == str(wav)
+
+
+def test_rules_only_skips_heavy_metrics(monkeypatch, wav):
+    monkeypatch.setenv("AUDIO_QUALITY_RULES_ONLY", "true")
+    monkeypatch.delenv("MOCK_TTS", raising=False)
+    monkeypatch.delenv("AUDIO_QUALITY_MOCK_MODE", raising=False)
+    report = asyncio.run(AQ.check_all_segments([wav], ["rules-only"], "1", 0))
+
+    assert report.metrics_status == "rules-only"
+    assert report.mock_mode is False
+    assert report.segment_results[0].metrics_status == "skipped:rules-only"
+    assert report.segment_results[0].mos is None
+    assert report.segment_results[0].utmos is None
+    assert report.segment_results[0].wer is None
+    assert report.segment_results[0].voice_cosine is None
+
+
+def test_mock_tts_is_disclosed_in_report(monkeypatch, wav):
+    monkeypatch.setenv("AUDIO_QUALITY_RULES_ONLY", "true")
+    monkeypatch.setenv("MOCK_TTS", "true")
+
+    report = asyncio.run(AQ.check_all_segments([wav], ["mock"], "1", 0))
+
+    assert report.mock_mode is True
+    assert report.metrics_status == "mock-mode"
 
 
 def test_sync_check_all_segments(tmp_path, wav):

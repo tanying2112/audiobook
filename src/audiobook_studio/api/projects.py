@@ -12,10 +12,10 @@ Provides full CRUD for the HARNESS-aligned entity tree:
 import json
 import logging
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -110,6 +110,8 @@ class ParagraphOut(BaseModel):
     # 人工终审覆盖：客户在合成前逐段强制指定的 voice/engine（NULL=自动决策）
     manual_voice_id: Optional[str] = None
     manual_engine: Optional[str] = None
+    # v6 逐句三轴导演：逐句韵律覆盖数组（终审面板编辑/回显）
+    sentence_overrides: Optional[list] = None
     status: str = "pending"
     content_rating: Optional[str] = None
     # Phase 5: Extended fields
@@ -444,6 +446,7 @@ class QualityReportSegment(BaseModel):
     rms_db: float
     # 硬质检三件套 (P0.2) — Optional 以兼容旧 report；None = 未计算/降级跳过
     mos: Optional[float] = None
+    utmos: Optional[float] = None
     wer: Optional[float] = None
     voice_cosine: Optional[float] = None
     metrics_status: Optional[str] = None
@@ -463,6 +466,12 @@ class QualityReportOut(BaseModel):
     segment_results: List[QualityReportSegment]
     overall_passed: bool
     generated_at: str
+    mock_mode: bool = False
+    metrics_status: str = "not_run"
+    voice_cosine_mean: Optional[float] = None
+    chapter_voice_cosine_means: Dict[str, float] = Field(default_factory=dict)
+    drift_alerts: List[dict] = Field(default_factory=list)
+    breach_reason: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -508,6 +517,12 @@ async def get_quality_report(
             segment_results=segment_results,
             overall_passed=data["overall_passed"],
             generated_at=data["generated_at"],
+            mock_mode=bool(data.get("mock_mode", False)),
+            metrics_status=data.get("metrics_status", "not_run"),
+            voice_cosine_mean=data.get("voice_cosine_mean"),
+            chapter_voice_cosine_means=data.get("chapter_voice_cosine_means", {}),
+            drift_alerts=data.get("drift_alerts", []),
+            breach_reason=data.get("breach_reason"),
         )
     except json.JSONDecodeError as e:
         raise DomainError(
@@ -517,9 +532,9 @@ async def get_quality_report(
             context={"project_id": project_id, "chapter_index": chapter_index},
             original_error=e,
         ) from e
-    except KeyError as e:
+    except (TypeError, ValueError, KeyError) as e:
         raise DomainError(
-            message=f"Quality report missing required field: {e}",
+            message=f"Invalid quality report data: {e}",
             error_code="INVALID_FORMAT",
             stage="quality_report",
             context={"project_id": project_id, "chapter_index": chapter_index},

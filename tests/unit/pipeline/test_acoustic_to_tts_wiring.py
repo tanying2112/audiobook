@@ -9,10 +9,7 @@ import os
 
 os.environ.setdefault("MOCK_LLM", "true")
 
-from src.audiobook_studio.pipeline.audio_postprocess import (
-    AudioPostProcessor,
-    PhysicalAudioSegment,
-)
+from src.audiobook_studio.pipeline.audio_postprocess import AudioPostProcessor, PhysicalAudioSegment
 from src.audiobook_studio.pipeline.synthesize import SynthesizePipeline
 from src.audiobook_studio.schemas.book import CharacterVoiceBinding
 from src.audiobook_studio.schemas.paragraph import ParagraphAnnotation
@@ -330,6 +327,43 @@ class TestSynthesizeRoutingUsesAcousticParams:
         # angry volume should be > 0
         assert decision.prosody_overrides["volume"] > 0.0
         assert decision.prosody_overrides["emotion"] == "angry"
+
+    def test_explicit_rate_is_not_scaled_or_replaced_by_emotion(self):
+        pipeline = SynthesizePipeline(mock_mode=True, output_dir="/tmp")
+        inp = TtsRoutingInput(
+            paragraph_annotation=ParagraphAnnotation(
+                paragraph_index=0,
+                speaker_canonical_name="_narrator_",
+                is_dialogue=False,
+                emotion="angry",
+                emotion_intensity=0.5,
+                speech_rate=0.8,
+                pitch_shift_semitones=0,
+                confidence=0.9,
+            ),
+            text="准确倍率测试",
+            character_voice_map=[
+                CharacterVoiceBinding(
+                    canonical_name="_narrator_",
+                    aliases=[],
+                    gender="neutral",
+                    age_range="adult",
+                    suggested_voice_id="zh-CN-XiaoxiaoNeural",
+                    sample_quote="",
+                )
+            ],
+            book_id="test",
+            chapter_index=1,
+            paragraph_index=0,
+            forced_engine="kokoro",
+            forced_rate=1.25,
+            prefer_local=True,
+            voice_preference="female",
+        )
+        decision = pipeline._make_routing_decision(inp)
+        assert decision.engine_choice == "kokoro"
+        assert decision.voice_id == "zf_xiaoxiao"
+        assert decision.prosody_overrides["rate"] == 1.25
 
     def test_prosody_overrides_whisper_volume_negative(self):
         pipeline = SynthesizePipeline(mock_mode=True, output_dir="/tmp")

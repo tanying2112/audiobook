@@ -44,6 +44,7 @@ services:
     environment:
       - MOCK_LLM=true
       - MOCK_TTS=true
+      - AUDIO_QUALITY_RULES_ONLY=true
       - ENABLE_LOCAL_TTS=false
       - DATABASE_URL=sqlite+aiosqlite:///./data/audiobook.db
       - OUTPUT_DIR=/app/output
@@ -69,11 +70,17 @@ services:
       - AUDIO_SEMANTIC_CACHE_TTL=604800
       - AUDIO_SEMANTIC_CACHE_MAX_SIZE=512
       - REDIS_URL=redis://redis:6379/0
-      # VoxCPM2 Remote GPU Pool (Modal - free T4)
-      # Deploy: modal deploy modal_voxcpm2_server.py
-      # Then set: VOXCPM2_REMOTE_URL=https://your-modal-app.modal.run
+      # Remote neural clone endpoints (Modal deployment URLs are user-specific).
+      # Set these in the untracked .env only after deploying a real backend.
+      # VOXCPM2_ENDPOINT / COSYVOICE_ENDPOINT are the variables consumed by
+      # src/audiobook_studio/tts/clone.py; keep MOCK_TTS=true until a real route
+      # is selected and verified end-to-end.
       - VOXCPM2_REMOTE_URL=${VOXCPM2_REMOTE_URL:-}
+      - VOXCPM2_ENDPOINT=${VOXCPM2_ENDPOINT:-${VOXCPM2_REMOTE_URL:-}}
       - VOXCPM2_API_KEY=${VOXCPM2_API_KEY:-}
+      - COSYVOICE_ENDPOINT=${COSYVOICE_ENDPOINT:-}
+      - XTTS_ENDPOINT=${XTTS_ENDPOINT:-}
+      - OPENVOICE_ENDPOINT=${OPENVOICE_ENDPOINT:-}
     volumes:
       - ./data:/app/data
       - ./output:/app/output
@@ -105,6 +112,7 @@ services:
     environment:
       - MOCK_LLM=true
       - MOCK_TTS=true
+      - AUDIO_QUALITY_RULES_ONLY=true
       - ENABLE_LOCAL_TTS=false
       - DATABASE_URL=sqlite+aiosqlite:///./data/audiobook.db
       - OUTPUT_DIR=/app/output
@@ -131,9 +139,13 @@ services:
       - AUDIO_SEMANTIC_CACHE_TTL=604800
       - AUDIO_SEMANTIC_CACHE_MAX_SIZE=512
       - REDIS_URL=redis://redis:6379/0
-      # VoxCPM2 Remote GPU Pool (Modal - free T4)
+      # Remote neural clone endpoints (Modal URLs are user-specific).
       - VOXCPM2_REMOTE_URL=${VOXCPM2_REMOTE_URL:-}
+      - VOXCPM2_ENDPOINT=${VOXCPM2_ENDPOINT:-${VOXCPM2_REMOTE_URL:-}}
       - VOXCPM2_API_KEY=${VOXCPM2_API_KEY:-}
+      - COSYVOICE_ENDPOINT=${COSYVOICE_ENDPOINT:-}
+      - XTTS_ENDPOINT=${XTTS_ENDPOINT:-}
+      - OPENVOICE_ENDPOINT=${OPENVOICE_ENDPOINT:-}
     volumes:
       - ./data:/app/data
       - ./output:/app/output

@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import subprocess
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -56,7 +57,11 @@ def _suite_config_from_hardware_profile() -> Dict[str, Any]:
         from .config.hardware_profile import get_hardware_profile
 
         qc = get_hardware_profile().quality_check
-        return {"quality_check": qc.model_dump()}
+        settings = qc.model_dump()
+        if os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").lower() in ("1", "true", "yes"):
+            for key in ("dnsmos_enabled", "utmos_enabled", "asr_enabled", "speaker_similarity_enabled"):
+                settings[key] = False
+        return {"quality_check": settings}
     except Exception as e:  # pragma: no cover - defensive
         logger.warning(
             "hardware profile unavailable for quality suite (%s); heavy metrics disabled", e
@@ -136,6 +141,8 @@ class QualityReport:
     # chapter_voice_cosine_means: {speaker_canonical_name: mean_cosine} 每角色均值, 空 dict=无
     # drift_alerts: 本章 VoiceAnchor 记录的漂移告警列表 (over-threshold 角色段).
     # breach_reason: 若 overall_passed=False 时简述首条越界原因 (供 UI 高亮), None=通过.
+    mock_mode: bool = False  # True=音频来自模拟/测试，不能当真实声学质量验收
+    metrics_status: str = "not_run"  # all-ran / skipped:<reason> / rules-only / mock-mode
     voice_cosine_mean: Optional[float] = None
     chapter_voice_cosine_means: Dict[str, float] = None
     drift_alerts: List[Dict[str, Any]] = None
@@ -157,6 +164,8 @@ class QualityReport:
             "segment_results": [r.to_dict() for r in self.segment_results],
             "overall_passed": self.overall_passed,
             "generated_at": self.generated_at,
+            "mock_mode": self.mock_mode,
+            "metrics_status": self.metrics_status,
             "voice_cosine_mean": self.voice_cosine_mean,
             "chapter_voice_cosine_means": self.chapter_voice_cosine_means,
             "drift_alerts": self.drift_alerts,
@@ -170,8 +179,15 @@ class QualityReport:
 # ── Async check functions ────────────────────────────────────────────────────
 
 
-async def _check_silence_async(file_path: Path) -> Dict[str, Any]:
-    """Check for excessive silence in audio segment (async version)."""
+async def _check_silence_async(file_path: Path, declared_pause_ms: int = 0) -> Dict[str, Any]:
+    """Check for excessive silence in audio segment (async version).
+
+    Args:
+        file_path: Audio file to check.
+        declared_pause_ms: Director-declared pause budget (sum of pauses intentionally
+            inserted between sentences). These are legitimate pauses, not quality issues.
+            Subtracted from detected silence before computing ratio.
+    """
     result = {
         "silence_detected": False,
         "silence_ratio": 0.0,
@@ -193,7 +209,11 @@ async def _check_silence_async(file_path: Path) -> Dict[str, Any]:
         )
 
         total_silence_ms = sum(end - start for start, end in silence_regions)
-        silence_ratio = total_silence_ms / duration_ms
+
+        # Gap C fix: subtract director-declared pause budget (legitimate pauses)
+        # Only undeclared silence counts toward quality gate.
+        undeclared_silence_ms = max(0, total_silence_ms - declared_pause_ms)
+        silence_ratio = undeclared_silence_ms / duration_ms
 
         result["silence_regions"] = [
             {"start_ms": start, "end_ms": end, "duration_ms": end - start} for start, end in silence_regions
@@ -202,7 +222,9 @@ async def _check_silence_async(file_path: Path) -> Dict[str, Any]:
         result["silence_detected"] = silence_ratio > MAX_SILENCE_RATIO
 
         logger.debug(
-            f"Silence check {file_path.name}: ratio={silence_ratio:.2%}, " f"detected={result['silence_detected']}"
+            f"Silence check {file_path.name}: total={total_silence_ms}ms declared={declared_pause_ms}ms "
+            f"undeclared={undeclared_silence_ms}ms ratio={silence_ratio:.2%} "
+            f"detected={result['silence_detected']}"
         )
 
     except Exception as e:
@@ -333,6 +355,18 @@ async def _run_hard_metrics_async(
     runs QualityCheckSuite.check_all in a worker thread (it loads ONNX/torch
     models synchronously) so this stays non-blocking under the async loop.
     """
+    # 本机规则-only 显式覆盖,必须在导入 quality/torch 链之前短路,避免进程崩溃。
+    rules_only = os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").strip().lower() in ("1", "true", "yes")
+    if rules_only:
+        return {
+            "mos": None,
+            "utmos": None,
+            "wer": None,
+            "voice_cosine": None,
+            "issues": [],
+            "status": "skipped:rules-only",
+        }
+
     # delayed import: allows systems without onnxruntime to import audio_quality
     # without paying for the quality package import chain at module load.
     try:
@@ -341,6 +375,7 @@ async def _run_hard_metrics_async(
         logger.debug("quality package unavailable — hard metrics skipped")
         return {
             "mos": None,
+            "utmos": None,
             "wer": None,
             "voice_cosine": None,
             "issues": [],
@@ -422,6 +457,7 @@ async def _check_segment_async(
     book_id: str = "",
     suite: Any = None,
     registered_speakers: Optional[set] = None,
+    declared_pause_ms: int = 0,
 ) -> SegmentQualityResult:
     """Run all quality checks on a single audio segment (async version).
 
@@ -437,6 +473,9 @@ async def _check_segment_async(
         suite: 复用的 QualityCheckSuite (跨段 §36 缓存生效)。None (默认) 时 _run_hard_metrics_async 惰性新建。
         registered_speakers: 调用方持有的已注册 §36 缓存键集合 (跨段共享)。首次命中角色时
             register_speaker 写入缓存 + 加入本集合, 后续段命中即跳过注册 (避免重复 extract)。
+        declared_pause_ms: Gap C fix — 导演声明的句间停顿预算 (synthesize 侧实际插入的
+            总停顿毫秒)。质检门静音比例只统计未声明静音: declared pauses 是演绎意图,
+            不算违规 (p0/p4 dramatic 停顿误伤三振的根因)。
     """
     result = SegmentQualityResult(
         segment_id=segment_id,
@@ -452,7 +491,7 @@ async def _check_segment_async(
         result.duration_ms = 0
 
     # Run all checks
-    silence_result = await _check_silence_async(file_path)
+    silence_result = await _check_silence_async(file_path, declared_pause_ms=declared_pause_ms)
     result.silence_detected = silence_result["silence_detected"]
     result.silence_ratio = silence_result["silence_ratio"]
     result.silence_regions = silence_result["silence_regions"]
@@ -558,7 +597,7 @@ async def _check_segment_async(
 # ── Sync wrappers for backward compatibility ────────────────────────────────
 
 
-def check_silence(file_path: Path) -> Dict[str, Any]:
+def check_silence(file_path: Path, declared_pause_ms: int = 0) -> Dict[str, Any]:
     """Sync wrapper for silence check."""
     try:
         loop = asyncio.get_running_loop()
@@ -571,10 +610,10 @@ def check_silence(file_path: Path) -> Dict[str, Any]:
         import concurrent.futures
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(asyncio.run, _check_silence_async(file_path))
+            future = executor.submit(asyncio.run, _check_silence_async(file_path, declared_pause_ms))
             return future.result()
     else:
-        return asyncio.run(_check_silence_async(file_path))
+        return asyncio.run(_check_silence_async(file_path, declared_pause_ms))
 
 
 def check_corruption(file_path: Path) -> Dict[str, Any]:
@@ -637,6 +676,7 @@ async def check_all_segments(
     retry_callback=None,
     reference_texts: Optional[List[str]] = None,
     speaker_map: Optional[Dict[str, str]] = None,
+    pause_budget_map: Optional[Dict[str, int]] = None,
 ) -> QualityReport:
     """Check quality of all segments with auto-retry on failure (async version).
 
@@ -652,17 +692,17 @@ async def check_all_segments(
         speaker_map: P2.13 segment_id -> speaker_canonical_name (由 synthesize.run 透传).
             驱动 VoiceAnchor 参考音频注入 + §36 嵌入缓存 + 漂移门。None (默认, 向后兼容)
             时 speaker_sim 恒无参考 (与改造前等价, 诚实 skip)。
-
-    Returns:
-        QualityReport with results for all segments. Segments still failing after
-        max_retries are marked needs_manual_review (P0.2 DoD #5) rather than silently passed.
+        pause_budget_map: Gap C fix — segment_id -> 总声明停顿预算毫秒 (synthesize 侧计算,
+            句间实际插入的 pause 之和)。质检门静音比例扣除此预算: dramatic/paragraph
+            等导演声明停顿不计违规。无此参数时回退原逻辑(全量静音算违规)。
     """
     from datetime import datetime, timezone
 
     # P2.13 §36: suite 跨段复用, _reference_embeddings 缓存不随新建实例丢失。
     # 复用前需 quality 包可 import; 不可用时 speaker_sim 路径降级 (suite=None, 仍跑规则+dnsmos/wer)。
     shared_suite: Any = None
-    if speaker_map:
+    rules_only = os.getenv("AUDIO_QUALITY_RULES_ONLY", "false").strip().lower() in ("1", "true", "yes")
+    if speaker_map and not rules_only:
         try:
             from .quality import QualityCheckSuite
 
@@ -679,6 +719,7 @@ async def check_all_segments(
     for idx, (file_path, segment_id) in enumerate(zip(segment_files, segment_ids, strict=False)):
         ref_text = reference_texts[idx] if reference_texts and idx < len(reference_texts) else ""
         speaker = speaker_map.get(segment_id) if speaker_map else None
+        declared_pause_ms = pause_budget_map.get(segment_id, 0) if pause_budget_map else 0
 
         if not file_path.exists():
             logger.warning(f"Segment file not found: {file_path}")
@@ -707,6 +748,7 @@ async def check_all_segments(
             book_id=project_id,
             suite=shared_suite,
             registered_speakers=registered_speakers,
+            declared_pause_ms=declared_pause_ms,
         )
 
         # Retry on failure (P0.2 DoD #5: capped, then manual review — never infinite)
@@ -734,6 +776,7 @@ async def check_all_segments(
                         book_id=project_id,
                         suite=shared_suite,
                         registered_speakers=registered_speakers,
+                        declared_pause_ms=declared_pause_ms,
                     )
                     logger.info(f"Retry {attempt} for {segment_id}: {'passed' if result.passed else 'failed'}")
                 else:
@@ -764,6 +807,24 @@ async def check_all_segments(
         segment_results=segment_results,
         overall_passed=(failed == 0),
         generated_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        mock_mode=(
+            os.environ.get("MOCK_TTS", "false").strip().lower() in ("1", "true", "yes")
+            or os.environ.get("AUDIO_QUALITY_MOCK_MODE", "false").strip().lower() in ("1", "true", "yes")
+        ),
+    )
+    statuses = {segment.metrics_status for segment in segment_results if segment.metrics_status}
+    report.metrics_status = (
+        "mock-mode"
+        if report.mock_mode
+        else "rules-only"
+        if rules_only
+        else "not_run"
+        if not statuses
+        else "rules-only"
+        if not any(status == "all-ran" for status in statuses)
+        else "all-ran"
+        if all(status == "all-ran" for status in statuses)
+        else "partial"
     )
 
     # ── P2.13: 聚合声纹漂移观测到 QualityReport (全章视角) ─────────────────────
@@ -902,6 +963,12 @@ def load_quality_report(report_path: Path) -> Optional[QualityReport]:
             segment_results=segment_results,
             overall_passed=data["overall_passed"],
             generated_at=data["generated_at"],
+            mock_mode=bool(data.get("mock_mode", False)),
+            metrics_status=data.get("metrics_status", "not_run"),
+            voice_cosine_mean=data.get("voice_cosine_mean"),
+            chapter_voice_cosine_means=data.get("chapter_voice_cosine_means", {}),
+            drift_alerts=data.get("drift_alerts", []),
+            breach_reason=data.get("breach_reason"),
         )
     except Exception as e:
         logger.error(f"Failed to load quality report {report_path}: {e}")

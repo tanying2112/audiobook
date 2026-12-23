@@ -30,21 +30,20 @@ class TestExtractVoiceFeatures:
             finally:
                 Path(tmp.name).unlink(missing_ok=True)
 
-    def test_extract_voice_features_empty_audio(self):
+    def test_extract_voice_features_empty_audio(self, monkeypatch):
         """Test empty audio normalization branch - covers lines 106-111."""
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-            import soundfile as sf
+        # The canonical mock ``sf.read`` (tests/conftest_minimal.py) always
+        # returns 16 zero frames, which bypasses the len==0 early-return the
+        # test targets. With a REAL soundfile, writing an empty array and
+        # reading it back yields 0 frames — replicate that contract here so
+        # the empty-audio branch is exercised identically on every env.
+        import soundfile as sf
 
-            # Create empty/very short audio
-            audio_data = np.array([], dtype=np.float32)
-            sf.write(tmp.name, audio_data, 24000)
-            try:
-                features = extract_voice_features(Path(tmp.name), sample_rate=24000)
-                assert len(features) == 256
-                # Should return default features (0.5)
-                assert np.allclose(features, 0.5)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+        monkeypatch.setattr(sf, "read", lambda *_a, **_k: (np.zeros(0, dtype=np.float32), 24000))
+        features = extract_voice_features(Path("empty.wav"), sample_rate=24000)
+        assert len(features) == 256
+        # Should return default features (0.5)
+        assert np.allclose(features, 0.5)
 
     def test_extract_voice_features_short_audio(self):
         """Test short audio (<=100 samples) skips spectral centroid - covers lines 114-129."""

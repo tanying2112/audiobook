@@ -41,6 +41,10 @@ class AutoRunConfig(BaseModel):
     target_difficulty: str = Field("B", description="Target difficulty: A/B/C/D")
     primary_voice_preference: str = Field("female", description="Voice preference: male/female/neutral")
     speech_rate_preference: str = Field("standard", description="Speech rate: slow/standard/fast")
+    tts_engine: str = Field("kokoro", description="TTS engine: kokoro, edge, or piper")
+    tts_voice_id: Optional[str] = Field("zf_xiaoxiao", description="Explicit TTS voice ID")
+    tts_rate: float = Field(1.25, gt=0.1, le=3.0, description="Exact TTS speed multiplier")
+    tts_output_dir: Optional[str] = Field(None, description="New, isolated output directory for this book")
     cost_limit_usd: Optional[float] = Field(None, description="Maximum cost limit in USD")
     quality_threshold: float = Field(0.7, ge=0, le=1, description="Quality threshold for auto-regen")
     max_regeneration_attempts: int = Field(3, ge=1, le=5, description="Max regen attempts per segment")
@@ -137,6 +141,7 @@ _stage_order = [
     "analyze",
     "annotate",
     "edit",
+    "audio_director",
     "audio_postprocess",
     "synthesize",
     "quality",
@@ -677,6 +682,15 @@ async def _run_single_stage(
                 stage_kwargs = {}
                 if config.target_difficulty:
                     stage_kwargs["target_difficulty"] = config.target_difficulty
+                if stage == "synthesize":
+                    stage_kwargs.update(
+                        voice_preference=config.primary_voice_preference,
+                        speech_rate_preference=config.speech_rate_preference,
+                        tts_engine=config.tts_engine,
+                        tts_voice_id=config.tts_voice_id,
+                        tts_rate=config.tts_rate,
+                        tts_output_dir=config.tts_output_dir,
+                    )
 
                 # Per-paragraph checkpoint skip (ADR-005): paragraph-level
                 # stages are tracked at (stage, chapter, paragraph) granularity.

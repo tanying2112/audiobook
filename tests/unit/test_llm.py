@@ -549,9 +549,10 @@ class TestUtils:
     def test_validate_judge_missing_segment_id(self):
         """judge 阶段缺少 segment_id 抛出 LLMParseError。"""
         from src.audiobook_studio.llm.utils import LLMParseError, validate_and_parse_llm_response
+        from src.audiobook_studio.schemas.quality import QualityJudgment
 
         with pytest.raises(LLMParseError, match="segment_id"):
-            validate_and_parse_llm_response({"a": 1}, MagicMock, "judge")
+            validate_and_parse_llm_response({"a": 1}, QualityJudgment, "judge")
 
     def test_validate_judge_with_segment_id(self):
         """judge 阶段有 segment_id 时正常返回。"""

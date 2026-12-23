@@ -154,7 +154,7 @@ def test_quality_console_fetch_and_report(setup, monkeypatch):
         "failed_segments": 1,
         "segment_results": [
             {
-                "segment_id": "s1",
+                "segment_id": "1_ch0_p0",
                 "passed": True,
                 "issues": [],
                 "file_path": "/a/b.wav",
@@ -167,7 +167,7 @@ def test_quality_console_fetch_and_report(setup, monkeypatch):
                 "corruption_detected": False,
             },
             {
-                "segment_id": "s2",
+                "segment_id": "1_ch0_p1",
                 "passed": False,
                 "issues": ["clip"],
                 "file_path": "/a/c.wav",
@@ -185,8 +185,14 @@ def test_quality_console_fetch_and_report(setup, monkeypatch):
     resp.status_code = 200
     resp.json.return_value = report
     monkeypatch.setattr(D.requests, "get", lambda *a, **k: resp)
+    # Also mock post to avoid network call when re-synthesis button is clicked
+    post_resp = mock.MagicMock()
+    post_resp.status_code = 200
+    monkeypatch.setattr(D.requests, "post", lambda *a, **k: post_resp)
     st.session_state = {"fetch_quality": True, "quality_project_id": 1, "quality_chapter": 0}
     monkeypatch.setattr(st, "session_state", st.session_state)
+    # Mock selectbox to return a valid segment_id matching the regex pattern
+    monkeypatch.setattr(st, "selectbox", lambda *a, **k: "1_ch0_p1")
     D.render_quality_console(D.DashboardConfig())
 
 

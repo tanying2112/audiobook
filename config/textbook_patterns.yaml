@@ -1,0 +1,58 @@
+# Chinese textbook extraction cleanup rules.
+# Patterns are applied line-by-line before main-content classification. Keep these
+# deliberately narrow: body prose must never be removed by a broad suffix match.
+version: 1
+
+boilerplate_patterns:
+  # Figure captions and visual-page labels (the image itself is not narratable).
+  - pattern: '^\s*(?:图\s*[0-9一二三四五六七八九十]+(?:[-－.][0-9一二三四五六七八九十]+)?\s*[:：.]?\s*.*|图题\s*[:：].*)$'
+    is_regex: true
+  - pattern: '^\s*(?:见图|见表)\s*[0-9一二三四五六七八九十]+(?:[-－.][0-9一二三四五六七八九十]+)?\s*$'
+    is_regex: true
+
+  # Chapter learning aids and reference material.
+  - pattern: '^\s*本章(?:数字资源|思维导图|目标测试|小结|习题|参考文献|学习目标)\s*$'
+    is_regex: true
+  - pattern: '^\s*(?:学习目标|课后习题|复习题|练习题|参考答案|名词解释|关键词|术语表|索引|目录)\s*$'
+    is_regex: true
+  - pattern: '^\s*(?:本节|本篇)(?:数字资源|思维导图|目标测试|小结|习题|参考文献)\s*$'
+    is_regex: true
+
+  # Publisher/promotional material and QR-code calls to action.
+  - pattern: '^\s*(?:教材广告|广告|推荐阅读|扫码(?:观看|获取|进入)|扫描二维码|配套资源|教学资源|教师用书|学生用书)\s*[:：]?.*$'
+    is_regex: true
+  - pattern: '^\s*(?:更多资源请访问|请扫描二维码|登录\S+获取配套资源|www\.|https?://)\S*.*$'
+    is_regex: true
+
+  # Repeated table headers, continuation markers and appendix tables.
+  - pattern: '^\s*(?:续表(?:\s*[：:]?\s*.*)?|表\s*[0-9一二三四五六七八九十]+(?:[-－.][0-9一二三四五六七八九十]+)?\s*(?:续|续表)?)\s*$'
+    is_regex: true
+  - pattern: '^\s*附录\s*[A-Za-z一二三四五六七八九十0-9]*\s*(?:表|一览表|对照表)\s*.*$'
+    is_regex: true
+  - pattern: '^\s*(?:表头|项目\s+内容|指标\s+结果|名称\s+定义)(?:\s+.*)?$'
+    is_regex: true
+
+  # Running heads/footers. A real chapter heading is retained by the classifier
+  # when it is a standalone block; these rules target repeated page furniture.
+  - pattern: '^\s*第[一二三四五六七八九十百千万0-9]+篇\s+[^\n]{2,40}\s*$'
+    is_regex: true
+  - pattern: '^\s*(?:第[一二三四五六七八九十百千万0-9]+章\s+[^\n]{2,40})\s+(?:\d{1,4}|第\s*\d+\s*页)\s*$'
+    is_regex: true
+  - pattern: '^\s*(?:第\s*\d+\s*页|\d{1,4}\s*/\s*\d{1,4}|Page\s+\d+)\s*$'
+    is_regex: true
+
+  # Non-body modes commonly embedded in medical textbooks.
+  - pattern: '^\s*(?:附录|后记|致谢|参考文献|专业名词索引|英中文索引|中文索引|内容提要|编者的话)\s*$'
+    is_regex: true
+
+# Never remove these phrases even when a surrounding block resembles a header.
+content_whitelist:
+  - pattern: 'WHO 定义'
+    is_regex: false
+  - pattern: '本章数字资源的临床应用'
+    is_regex: false
+
+hard_linebreak:
+  max_line_len: 80
+  merge_threshold: 0.8
+  sentence_end_punct: '。！？.!?'

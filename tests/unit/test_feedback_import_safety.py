@@ -26,6 +26,21 @@ import sys
 import textwrap
 from pathlib import Path
 
+import pytest
+
+
+def _torch_new_enough() -> bool:
+    """transformers (pinned newer on CI) refuses PyTorch<2.5 at import time,
+    which kills the subprocess that resolves the lazy optimiser symbols."""
+    try:
+        import torch
+
+        major, minor = (int(x) for x in torch.__version__.split(".")[:2])
+        return (major, minor) >= (2, 5)
+    except Exception:
+        return False
+
+
 _HERE = Path(__file__).resolve()
 _SRC = _HERE.parents[2] / "src"
 
@@ -53,7 +68,8 @@ def _run_with_dspy_blocked(script: str) -> subprocess.CompletedProcess[str]:
     on a clean install. The subprocess inherits the parent env plus the project
     ``src`` dir on PYTHONPATH so ``audiobook_studio`` is importable.
     """
-    launcher = textwrap.dedent("""
+    launcher = textwrap.dedent(
+        """
         import builtins
 
         _real_import = builtins.__import__
@@ -66,7 +82,8 @@ def _run_with_dspy_blocked(script: str) -> subprocess.CompletedProcess[str]:
 
 
         builtins.__import__ = _block_dspy
-        """)
+        """
+    )
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join([str(_SRC), env.get("PYTHONPATH", "")])
     env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -85,10 +102,12 @@ def test_import_audiobook_studio_without_dspy() -> None:
     Regression for the original defect: the package top-level eagerly reached
     into the DSPy-backed optimiser, so a clean install crashed on import.
     """
-    script = textwrap.dedent("""
+    script = textwrap.dedent(
+        """
         import audiobook_studio
         print("import-ok", audiobook_studio.__name__)
-        """)
+        """
+    )
     result = _run_with_dspy_blocked(script)
     assert result.returncode == 0, "import audiobook_studio crashed when dspy was blocked:\n" + result.stderr
     assert "import-ok" in result.stdout
@@ -102,7 +121,8 @@ def test_feedback_export_symbols_lazy_on_dspy() -> None:
     ``ModuleNotFoundError`` (so users who actually run optimisation still get an
     honest error, while the package import stays cheap and optional-free).
     """
-    script = textwrap.dedent("""
+    script = textwrap.dedent(
+        """
         import audiobook_studio.feedback as fb
         # importing the package must NOT have pulled dspy in
         import sys
@@ -113,7 +133,8 @@ def test_feedback_export_symbols_lazy_on_dspy() -> None:
             print("access-no-error")
         except ModuleNotFoundError as exc:
             print("dspy-required")
-        """)
+        """
+    )
     result = _run_with_dspy_blocked(script)
     assert result.returncode == 0, "import audiobook_studio.feedback crashed when dspy was blocked:\n" + result.stderr
     assert "dspy-required" in result.stdout, (
@@ -121,6 +142,11 @@ def test_feedback_export_symbols_lazy_on_dspy() -> None:
     )
 
 
+@pytest.mark.skipif(
+    not _torch_new_enough(),
+    reason="transformers requires PyTorch>=2.5; on older torch the lazy optimiser "
+    "symbols that pull transformers cannot resolve in the subprocess",
+)
 def test_all_lazy_optimiser_names_reachable_when_dspy_present() -> None:
     """When dspy IS available, every lazy symbol resolves (no public API lost).
 

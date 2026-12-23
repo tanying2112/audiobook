@@ -45,6 +45,16 @@ def _collect_paths(application: FastAPI) -> set[str]:
             path = getattr(route, "path", None)
             if isinstance(path, str) and path:
                 found.add(path)
+                # Route-path normalization: fastapi>=0.115 (pinned locally via
+                # a newer env) lazily nests included routers and reports
+                # router-RELATIVE paths, while the pinned <0.115 (CI) flattens
+                # include_router into APIRoute objects carrying the FULL
+                # "/api/..." prefix. Record both shapes so the critical-path
+                # assertions below hold on either version.
+                if path.startswith("/api/"):
+                    found.add(path[len("/api") :])
+                elif path == "/api":
+                    found.add("/")
             kids = _children(route)
             if kids:
                 _walk(kids)

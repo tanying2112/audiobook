@@ -19,6 +19,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import sysconfig
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +43,7 @@ def _restore_real_module(name: str, path: str):
 # 先确保 _soundfile 真实可导入，再加载 soundfile.py。
 import os as _os
 
-_VENV_SP = "/Users/guwj/Documents/audiobook/.venv/lib/python3.12/site-packages"
+_VENV_SP = sysconfig.get_paths().get("purelib", "")
 sf = None
 if _os.path.exists(f"{_VENV_SP}/soundfile.py"):
     try:  # _soundfile C 扩展若已被 mock，尝试先恢复真实
@@ -58,11 +59,7 @@ if sf is None:  # pragma: no cover
     import soundfile as sf  # type: ignore
 
 # 离线导入即成功证明模块翻转字段无环引用
-from src.audiobook_studio.audio_quality import (
-    SegmentQualityResult,
-    _run_hard_metrics_async,
-    check_all_segments,
-)
+from src.audiobook_studio.audio_quality import SegmentQualityResult, _run_hard_metrics_async, check_all_segments
 
 # ── 真实音频 fixture（红线 #1：不 mock 不凑数）───────────────────────────────
 
@@ -72,7 +69,15 @@ def clean_speech_wav(tmp_path: Path) -> Path:
     """一段真实合成语音。优先复用 output/ 真语料；不可得则用 16kHz 调幅语声状信号。"""
     real = Path("output/1_ch2_p1.wav")
     if real.exists():
-        return real
+        try:
+            # 存在 ≠ 可读：CI 的两个 pytest 步骤共享 workspace，运行期其他
+            # 测试可能在 output/ 留下同名损坏工件（LibsndfileError: Format
+            # not recognised），曾把本 fixture 的消费者在 setup 期炸成 ERROR。
+            # 只在能被 soundfile 正常识别时才复用，否则诚实降级到合成退路。
+            sf.info(str(real))
+            return real
+        except Exception:
+            pass
     # 退路：合成一段更像语声的调幅信号（非纯音），仍真实、可推理
     sr = 16000
     t = np.linspace(0, 10, sr * 10, endpoint=False)
@@ -292,7 +297,10 @@ class TestRealDnsmosDistinguishesBad:
 
         proc = subprocess.run(
             [sys.executable, str(SCRIPT)],
-            env={**os.environ, "PYTHONPATH": str(SCRIPT.parents[1] / "src")},
+            env={
+                **os.environ,
+                "PYTHONPATH": os.pathsep.join([str(SCRIPT.parents[1]), str(SCRIPT.parents[1] / "src")]),
+            },
             capture_output=True,
             text=True,
             timeout=180,
@@ -301,6 +309,9 @@ class TestRealDnsmosDistinguishesBad:
         # 诚实降级：依赖/模型/fixture 未就绪 — skip 而非伪装通过
         if proc.returncode == 2:
             pytest.skip(f"real DNSMOS gate gracefully degraded: {out.strip()[-400:]}")
-        # 额外校验脚本真的跑出了数值（杜绝脚本结构被改后悄悄假过）
+        # 额外校验脚本真的跑出了数值（杜绝脚本结构被改后悄悄假过）。
+        # 注意：脚本 import 的是 ``src.audiobook_studio...``（带 src 前缀包），
+        # 所以子进程 PYTHONPATH 必须含仓库根（src 包的父目录），仅有 <root>/src
+        # 会让 CI 上 ModuleNotFoundError: No module named 'src' 崩掉整个脚本。
         assert "ovr=" in out, f"script ran but produced no MOS output:\n{out}"
         assert proc.returncode == 0, f"real DNSMOS gate FAILED (bad sample not recognized):\n{out}"

@@ -10,11 +10,13 @@ Imports use the top-level ``audiobook_studio.*`` package (never ``src.``).
 
 import asyncio
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from audiobook_studio.tts.engine import TTSProsody, TTSTaskPayload, TTSTaskResult, TTSTaskStatus, TTSVoiceAnchor
 from audiobook_studio.tts.kokoro_backend import (
+    KOKORO_BLEND_VOICES,
     KOKORO_VOICES,
     KokoroBackend,
     create_kokoro_backend,
@@ -250,7 +252,8 @@ class TestVoicesAndEstimate:
     def test_get_voices_count_and_known(self):
         backend = KokoroBackend(mock_mode=True)
         voices = backend.get_voices()
-        assert len(voices) == len(KOKORO_VOICES)
+        # get_voices() returns base presets + blend voices (merged registry).
+        assert len(voices) == len(KOKORO_VOICES) + len(KOKORO_BLEND_VOICES)
         ids = {v.voice_id for v in voices}
         assert "af_bella" in ids
         assert "zf_xiaoxiao" in ids
@@ -348,8 +351,13 @@ class TestRealInitializeFileNotFound:
         missing = tmp_path / "does_not_exist_kokoro_model.onnx"
         backend = KokoroBackend(mock_mode=False, model_path=str(missing))
         assert backend._loaded is False
-        with pytest.raises(FileNotFoundError):
-            await backend.initialize()
+        # initialize() imports ``kokoro_onnx`` BEFORE the model-file existence
+        # check. kokoro_onnx is not a declared dependency, so stub it for
+        # environments (e.g. CI) where it is not installed — otherwise the
+        # test dies with ModuleNotFoundError instead of FileNotFoundError.
+        with patch.dict("sys.modules", {"kokoro_onnx": MagicMock()}):
+            with pytest.raises(FileNotFoundError):
+                await backend.initialize()
         # The except Exception branch re-raises
         assert backend._loaded is False
 

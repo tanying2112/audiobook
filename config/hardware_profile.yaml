@@ -1,6 +1,6 @@
 # Audiobook Studio - Hardware Profile Configuration
 # 用户只需修改 active_profile 一行即可切换全链路能力
-# 三档：potato (纯本地CPU) | cloud_hybrid (默认：免费云API+本地TTS) | pro_studio (显卡+重型模型)
+# 四档：potato (纯本地CPU) | offline (完全离线兜底) | cloud_hybrid (默认：免费云API+本地TTS) | pro_studio (显卡+重型模型)
 
 active_profile: "cloud_hybrid"
 
@@ -170,6 +170,9 @@ profiles:
         models:
           - "qwen2.5:14b"
           - "llama3.1:8b"
+      # 单书低并发：云端免费额度稳定优先于吞吐；章节间由 checkpoint 串行续跑。
+      max_concurrency: 1
+      request_timeout_seconds: 120
       quota_registry:
         enabled: true
         config_path: "config/llm_providers.yaml"

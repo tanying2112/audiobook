@@ -648,6 +648,10 @@ export default {
     error: 'Error',
     overall_completion: 'Overall Completion',
     view_details: 'View Details',
+    mock_mode: 'Mock mode',
+    rules_only: 'Rules-only checks',
+    rules_only_note: 'Acoustic model metrics are disabled; this result reflects rule checks only, not acoustic quality.',
+    segment_summary: '{passed}/{total} segments passed',
   },
 
   // HarnessDashboard 页面 HarnessDashboard Page
@@ -1814,6 +1818,23 @@ export default {
     run: 'Run',
     intermediate: 'Intermediate Product',
   },
+  // Annotation JSON import (Run A prebuilt annotations)
+  annotationImport: {
+    title: 'Import Annotation JSON',
+    description: 'Write prebuilt annotation JSON (.json full format / .jsonl line-delimited archive) into paragraphs, routings and TTS-edit tables, skipping LLM annotation and jumping straight to synthesis. Re-importing replaces the chapter’s existing content entirely.',
+    button: 'Import Annotations',
+    files: 'Annotation files',
+    filesHint: 'Multiple selection: ch02.json / ch02.jsonl annotation archives; a matching ch02.txt serves as the chapter source text. The number in the filename is used as the chapter index.',
+    narratorVoice: 'Narrator voice (optional)',
+    narratorVoiceHint: 'e.g. zm_yunxi; leave empty for default',
+    start: 'Start Import',
+    importing: 'Importing…',
+    paragraphs: 'paragraphs',
+    sourceMode: 'Source',
+    sourceParas: 'Source paragraphs',
+    gaps: 'Gap positions',
+    dropped: 'Dropped titles',
+  },
   knowledge: {
     title: 'Agent Knowledge Base',
     entries: 'Knowledge Entries',
@@ -1907,5 +1928,10 @@ export default {
     includeCover: 'Include cover image',
     maxCharsPerLine: 'Max characters per subtitle line',
     startExport: 'Start Export',
+    exporting: 'Exporting',
+    success: 'Export successful',
+    failed: 'Export failed',
+    status: 'Export status',
+    download: 'Download',
   },
 }

@@ -18,7 +18,7 @@ the file extremely small while remaining a genuine learned compression scheme.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import numpy as np
 
@@ -199,7 +199,10 @@ class NumpyNeuralCodec(NeuralAudioCodec):
         # the waveform shape is preserved) the original peak.
         rms_hat = float(np.sqrt(np.mean(out**2))) + 1e-12
         gain = getattr(result, "gain", 1.0)
-        return out * (gain / rms_hat)
+        # Explicit cast: with numpy 1.26.x stubs (CI), ``ndarray.__mul__`` on a
+        # sliced 1-D float64 array falls back to Any, tripping mypy --strict's
+        # no-any-return (mypy 2.5+). The runtime type is ndarray regardless.
+        return cast("np.ndarray[Any, Any]", out * (gain / rms_hat))
 
     @classmethod
     def available(cls) -> bool:

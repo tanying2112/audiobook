@@ -31,6 +31,7 @@ from .anti_hack import (
 # canary (imported second, provides _load_golden_examples, _load_prompt_version, etc.)
 from .canary import (
     GOLDEN_TO_PIPELINE_STAGE,
+    NON_PROMPT_DRIVEN_STAGES,
     PIPELINE_STAGE_TO_PROMPT_DIR,
     SELF_ITERATION_MOCK_ENV,
     STAGE_TYPE,
@@ -44,6 +45,7 @@ from .canary import (
     _run_stage_with_prompt_version,
     _self_iteration_mock_enabled,
 )
+from .canary import check_input_compatibility as check_input_compatibility
 
 # promotion classes (imported third, after canary functions are available in this module)
 from .promotion import (

@@ -269,6 +269,9 @@ def test_router_recognizes_ollama_providers_from_real_yaml(monkeypatch):
     直接读取仓库内的 ``config/llm_providers.yaml``（真实运维配置，作为唯一事实源），
     把其中的 provider 条目映射成路由器可识别的 FakeProvider（ollama -> ProviderType.OLLAMA），
     再经 create_router 走真实 ProviderType 映射与 local_model_available 判定。
+
+    注意：真实 yaml 中的 ollama provider 默认是 enabled: false（需外部服务），
+    测试时强制 enabled=True 以验证路由器识别逻辑。
     """
     monkeypatch.setattr(router_mod, "ProviderType", ProviderType)
 
@@ -294,13 +297,17 @@ def test_router_recognizes_ollama_providers_from_real_yaml(monkeypatch):
     fakes = []
     for p in providers_yaml:
         pt = provider_map.get(p.get("provider"), ProviderType.OPENAI)
+        # 强制启用 ollama provider 以便测试路由器识别逻辑（真实 yaml 中默认 disabled）
+        enabled = p.get("enabled", True)
+        if p.get("provider") == "ollama":
+            enabled = True
         fakes.append(
             FakeProvider(
                 name=p["name"],
                 provider=pt,
                 model=p.get("model", "x"),
                 base_url=p.get("base_url"),
-                enabled=p.get("enabled", True),
+                enabled=enabled,
                 extra_params={"use_direct_sdk": p.get("provider") == "ollama"},
             )
         )

@@ -148,13 +148,13 @@ def detect_hardware() -> HardwareProfile:
             timeout=5,
         )
         hw.cpu_model = result.stdout.strip() if result.returncode == 0 else platform.processor()
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError):
         hw.cpu_model = platform.processor()
 
     try:
         result = subprocess.run(["sysctl", "-n", "hw.ncpu"], capture_output=True, text=True, timeout=5)
         hw.cpu_cores = int(result.stdout.strip()) if result.returncode == 0 else 4
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError):
         hw.cpu_cores = 4
 
     # RAM - try multiple methods for cross-platform compatibility
@@ -166,7 +166,7 @@ def detect_hardware() -> HardwareProfile:
         if result.returncode == 0 and result.stdout.strip():
             hw.ram_gb = round(int(result.stdout.strip()) / 1e9, 1)
             ram_detected = True
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError):
         pass
 
     # Method 2: /proc/meminfo (Linux)
@@ -210,7 +210,7 @@ def detect_hardware() -> HardwareProfile:
                     hw.gpu_vram_gb = val if unit == "GB" else round(val / 1024, 1)
             if "Metal" in line and "Support:" in line:
                 hw.metal_support = True
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError):
         pass
 
     # CUDA / MPS
@@ -315,7 +315,7 @@ async def _run_edge_tts_async(text: str, output_path: str) -> float:
             timeout=10,
         )
         return float(result.stdout.strip()) if result.returncode == 0 else len(text) / 5.0
-    except subprocess.SubprocessError:
+    except (subprocess.SubprocessError, OSError):
         # 粗略估算：中文平均 5 字/秒
         return len(text) / 5.0
 

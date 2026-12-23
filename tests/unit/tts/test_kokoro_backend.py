@@ -19,6 +19,7 @@ from src.audiobook_studio.tts.engine import (
     TTSVoiceAnchor,
 )
 from src.audiobook_studio.tts.kokoro_backend import (
+    KOKORO_BLEND_VOICES,
     KOKORO_VOICES,
     KokoroBackend,
     create_kokoro_backend,
@@ -98,7 +99,15 @@ class TestKokoroBackendInitialization:
             mock_mode=False,
         )
 
-        with patch.dict("sys.modules", {"onnxruntime": MagicMock()}):
+        # kokoro_onnx is NOT declared in pyproject dependencies, so CI images
+        # may legitimately lack it. initialize() imports ``kokoro_onnx`` BEFORE
+        # the model-file existence check, so without stubbing the import the
+        # test would die with ModuleNotFoundError instead of the expected
+        # FileNotFoundError on kokoro_onnx-less environments. Stub BOTH deps.
+        with patch.dict(
+            "sys.modules",
+            {"onnxruntime": MagicMock(), "kokoro_onnx": MagicMock()},
+        ):
             with pytest.raises(FileNotFoundError, match="Kokoro model not found"):
                 await backend.initialize()
 
@@ -114,7 +123,15 @@ class TestKokoroBackendInitialization:
             mock_mode=False,
         )
 
-        with patch.dict("sys.modules", {"onnxruntime": MagicMock()}):
+        # kokoro_onnx is NOT declared in pyproject dependencies, so CI images
+        # may legitimately lack it. initialize() imports ``kokoro_onnx`` BEFORE
+        # the voices-file existence check, so without stubbing the import the
+        # test would die with ModuleNotFoundError instead of the expected
+        # FileNotFoundError on kokoro_onnx-less environments. Stub BOTH deps.
+        with patch.dict(
+            "sys.modules",
+            {"onnxruntime": MagicMock(), "kokoro_onnx": MagicMock()},
+        ):
             with pytest.raises(FileNotFoundError, match="Kokoro voices not found"):
                 await backend.initialize()
 
@@ -123,16 +140,28 @@ class TestKokoroBackendInitialization:
         """Test initialization fails when onnxruntime not installed."""
         backend = KokoroBackend(mock_mode=False)
 
-        import sys as _sys
+        import types as _types
 
         # Simulate onnxruntime being absent. Do NOT use clear=True on sys.modules
         # — that wipes the entire import cache and corrupts CPython internals
         # (e.g. collections._sys.maxsize), crashing unrelated imports.
-        # Instead, mask onnxruntime as None and drop the cached kokoro_onnx
-        # module so it is re-imported and its own `import onnxruntime` fails
-        # cleanly with ImportError.
-        _sys.modules.pop("kokoro_onnx", None)
-        with patch.dict("sys.modules", {"onnxruntime": None}):
+        #
+        # kokoro_onnx is NOT declared in pyproject dependencies, so we cannot
+        # rely on re-importing the REAL package (whose module-level
+        # ``import onnxruntime`` fails cleanly against the None-masked entry)
+        # — on kokoro_onnx-less environments that path raises
+        # ModuleNotFoundError('kokoro_onnx'), whose message does not match
+        # "onnxruntime". Instead install a fake kokoro_onnx whose PEP 562
+        # module-level ``__getattr__`` raises the ImportError that the real
+        # package would have propagated, so the failure mode is identical on
+        # every environment.
+        _fake_kokoro = _types.ModuleType("kokoro_onnx")
+
+        def _raise_missing_onnxruntime(name):
+            raise ImportError("onnxruntime package not installed (simulated)")
+
+        _fake_kokoro.__getattr__ = _raise_missing_onnxruntime
+        with patch.dict("sys.modules", {"onnxruntime": None, "kokoro_onnx": _fake_kokoro}):
             with pytest.raises(ImportError, match="onnxruntime"):
                 await backend.initialize()
 
@@ -451,7 +480,10 @@ class TestKokoroBackendVoices:
 
         voices = backend.get_voices()
 
-        assert len(voices) == len(KOKORO_VOICES)
+        # get_voices() returns the base presets PLUS the v6 blend voices
+        # ({**KOKORO_VOICES, **KOKORO_BLEND_VOICES}), so the count must cover
+        # the merged registry, not the base preset table alone.
+        assert len(voices) == len(KOKORO_VOICES) + len(KOKORO_BLEND_VOICES)
         for voice in voices:
             assert voice.engine == "kokoro"
             assert voice.sample_rate == 24000
@@ -469,7 +501,8 @@ class TestKokoroBackendVoices:
         voices = backend.get_voices()
         voice_ids = {v.voice_id for v in voices}
 
-        assert voice_ids == set(KOKORO_VOICES.keys())
+        # Merged registry: base presets + blend voices (see get_voices()).
+        assert voice_ids == set(KOKORO_VOICES) | set(KOKORO_BLEND_VOICES)
 
 
 class TestKokoroBackendEstimateDuration:
